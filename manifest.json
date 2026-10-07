@@ -1,7 +1,7 @@
 {
-  "name": "SaveManager - Social Video Downloader",
-  "short_name": "SaveManager",
-  "description": "Download Instagram Reels, Facebook videos, Pinterest pins, and YouTube Shorts in HD 1080p MP4 with sound.",
+  "name": "AllInOne Video Downloader",
+  "short_name": "AllInOne",
+  "description": "Free All-in-One video downloader for Instagram Reels, TikTok (no watermark), YouTube Shorts & 1080p, Facebook, Pinterest, and Twitter/X.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#090a0f",
