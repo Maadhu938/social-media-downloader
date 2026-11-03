@@ -50,7 +50,14 @@ const DOM = {
   historyList: document.getElementById('historyList'),
   historyCount: document.getElementById('historyCount'),
   clearHistoryBtn: document.getElementById('clearHistoryBtn'),
-  toastContainer: document.getElementById('toastContainer')
+  toastContainer: document.getElementById('toastContainer'),
+  pwaInstallHeaderBtn: document.getElementById('pwaInstallHeaderBtn'),
+  pwaInstallBanner: document.getElementById('pwaInstallBanner'),
+  pwaBannerInstallBtn: document.getElementById('pwaBannerInstallBtn'),
+  pwaBannerDismissBtn: document.getElementById('pwaBannerDismissBtn'),
+  iosInstallModal: document.getElementById('iosInstallModal'),
+  iosModalCloseBtn: document.getElementById('iosModalCloseBtn'),
+  iosModalDismissBtn: document.getElementById('iosModalDismissBtn')
 };
 
 // Adsterra Smartlink & Monetization Controller
@@ -798,4 +805,140 @@ document.addEventListener('DOMContentLoaded', () => {
     loadHistory();
   }
   initTheme();
+  setupPWAController();
 });
+
+// PWA Installation & Service Worker Controller
+let deferredPwaPrompt = null;
+
+function setupPWAController() {
+  // 1. Register Service Worker on window load
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js')
+        .then((reg) => {
+          console.log('[PWA] Service Worker registered with scope:', reg.scope);
+        })
+        .catch((err) => {
+          console.warn('[PWA] Service Worker registration failed:', err);
+        });
+    });
+  }
+
+  // 2. Check if already running in standalone display mode (installed app)
+  const isStandalone = window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true ||
+    document.referrer.includes('android-app://');
+
+  if (isStandalone) {
+    console.log('[PWA] App is running in standalone mode.');
+    return;
+  }
+
+  // Detect iOS Safari
+  const ua = window.navigator.userAgent.toLowerCase();
+  const isIOS = /iphone|ipad|ipod/.test(ua) && !window.MSStream;
+  const isSafari = /safari/.test(ua) && !/chrome|crios|fxios|android/.test(ua);
+  const isIOSSafari = isIOS && isSafari;
+
+  const headerInstallBtn = DOM.pwaInstallHeaderBtn || document.getElementById('pwaInstallHeaderBtn');
+  const banner = DOM.pwaInstallBanner || document.getElementById('pwaInstallBanner');
+  const bannerInstallBtn = DOM.pwaBannerInstallBtn || document.getElementById('pwaBannerInstallBtn');
+  const bannerDismissBtn = DOM.pwaBannerDismissBtn || document.getElementById('pwaBannerDismissBtn');
+  const iosModal = DOM.iosInstallModal || document.getElementById('iosInstallModal');
+  const iosCloseBtn = DOM.iosModalCloseBtn || document.getElementById('iosModalCloseBtn');
+  const iosDismissBtn = DOM.iosModalDismissBtn || document.getElementById('iosModalDismissBtn');
+
+  function openIOSModal() {
+    if (iosModal) {
+      iosModal.style.display = 'flex';
+      document.body.style.overflow = 'hidden';
+    }
+  }
+
+  function closeIOSModal() {
+    if (iosModal) {
+      iosModal.style.display = 'none';
+      document.body.style.overflow = '';
+    }
+  }
+
+  if (iosCloseBtn) iosCloseBtn.addEventListener('click', closeIOSModal);
+  if (iosDismissBtn) iosDismissBtn.addEventListener('click', closeIOSModal);
+  if (iosModal) {
+    iosModal.addEventListener('click', (e) => {
+      if (e.target === iosModal) closeIOSModal();
+    });
+  }
+
+  // 3. Android / Chromium BeforeInstallPrompt
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPwaPrompt = e;
+
+    if (headerInstallBtn) {
+      headerInstallBtn.style.display = 'inline-flex';
+    }
+
+    const dismissed = sessionStorage.getItem('allinone_pwa_dismissed');
+    if (!dismissed && banner) {
+      setTimeout(() => {
+        banner.style.display = 'block';
+      }, 2500);
+    }
+  });
+
+  // Handle Header & Banner Install Clicks
+  function handleInstallClick() {
+    if (deferredPwaPrompt) {
+      deferredPwaPrompt.prompt();
+      deferredPwaPrompt.userChoice.then((choiceResult) => {
+        if (choiceResult && choiceResult.outcome === 'accepted') {
+          console.log('[PWA] User accepted installation prompt');
+          if (banner) banner.style.display = 'none';
+          if (headerInstallBtn) headerInstallBtn.style.display = 'none';
+        }
+        deferredPwaPrompt = null;
+      });
+    } else if (isIOSSafari || isIOS) {
+      openIOSModal();
+    } else {
+      showToast('Tap your browser menu (⋮ or Share) and choose "Add to Home Screen" to install.', 'info', 5000);
+    }
+  }
+
+  if (headerInstallBtn) {
+    headerInstallBtn.addEventListener('click', handleInstallClick);
+  }
+
+  if (bannerInstallBtn) {
+    bannerInstallBtn.addEventListener('click', handleInstallClick);
+  }
+
+  if (bannerDismissBtn) {
+    bannerDismissBtn.addEventListener('click', () => {
+      if (banner) banner.style.display = 'none';
+      sessionStorage.setItem('allinone_pwa_dismissed', '1');
+    });
+  }
+
+  // On iOS Safari, show the install triggers after a short delay if not dismissed
+  if ((isIOSSafari || isIOS) && !sessionStorage.getItem('allinone_pwa_dismissed')) {
+    if (headerInstallBtn) {
+      headerInstallBtn.style.display = 'inline-flex';
+    }
+    setTimeout(() => {
+      if (banner && !sessionStorage.getItem('allinone_pwa_dismissed')) {
+        banner.style.display = 'block';
+      }
+    }, 3000);
+  }
+
+  // App Installed Event
+  window.addEventListener('appinstalled', () => {
+    console.log('[PWA] AllInOne was successfully installed.');
+    if (banner) banner.style.display = 'none';
+    if (headerInstallBtn) headerInstallBtn.style.display = 'none';
+    showToast('AllInOne Video Downloader installed! Added to home screen.', 'success');
+  });
+}
