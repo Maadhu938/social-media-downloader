@@ -6,96 +6,96 @@
         http://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd">
   <!-- Homepage: All-in-One Video Downloader -->
   <url>
-    <loc>https://savemanager.site/</loc>
-    <lastmod>2026-09-28T10:00:00+00:00</lastmod>
+    <loc>https://reel.savemanager.site/</loc>
+    <lastmod>2026-11-03T10:00:00+00:00</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
 
   <!-- Creator Knowledge Base & Blog Hub -->
   <url>
-    <loc>https://savemanager.site/blog</loc>
-    <lastmod>2026-09-28T10:00:00+00:00</lastmod>
+    <loc>https://reel.savemanager.site/blog</loc>
+    <lastmod>2026-11-03T10:00:00+00:00</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
   </url>
 
   <!-- Technical Guide: YouTube 1080p & 4K Audio Muxing -->
   <url>
-    <loc>https://savemanager.site/blog/how-to-download-youtube-videos-in-1080p-and-4k</loc>
-    <lastmod>2026-09-28T10:00:00+00:00</lastmod>
+    <loc>https://reel.savemanager.site/blog/how-to-download-youtube-videos-in-1080p-and-4k</loc>
+    <lastmod>2026-11-03T10:00:00+00:00</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
 
   <!-- Technical Guide: Instagram Reels Archival -->
   <url>
-    <loc>https://savemanager.site/blog/instagram-reels-download-guide-offline-viewing</loc>
-    <lastmod>2026-09-28T10:00:00+00:00</lastmod>
+    <loc>https://reel.savemanager.site/blog/instagram-reels-download-guide-offline-viewing</loc>
+    <lastmod>2026-11-03T10:00:00+00:00</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
 
   <!-- Technical Guide: Video Codecs & Containers -->
   <url>
-    <loc>https://savemanager.site/blog/video-codecs-explained-mp4-vs-webm-h264-vs-av1</loc>
-    <lastmod>2026-09-28T10:00:00+00:00</lastmod>
+    <loc>https://reel.savemanager.site/blog/video-codecs-explained-mp4-vs-webm-h264-vs-av1</loc>
+    <lastmod>2026-11-03T10:00:00+00:00</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
 
   <!-- Technical Guide: Pinterest Videos & GIFs -->
   <url>
-    <loc>https://savemanager.site/blog/how-to-download-pinterest-videos-and-gifs</loc>
-    <lastmod>2026-09-28T10:00:00+00:00</lastmod>
+    <loc>https://reel.savemanager.site/blog/how-to-download-pinterest-videos-and-gifs</loc>
+    <lastmod>2026-11-03T10:00:00+00:00</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
 
   <!-- Technical Guide: Audio Extraction & MP3 Transcoding -->
   <url>
-    <loc>https://savemanager.site/blog/extract-audio-from-video-mp3-guide</loc>
-    <lastmod>2026-09-28T10:00:00+00:00</lastmod>
+    <loc>https://reel.savemanager.site/blog/extract-audio-from-video-mp3-guide</loc>
+    <lastmod>2026-11-03T10:00:00+00:00</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
 
   <!-- About Us & Editorial Standards -->
   <url>
-    <loc>https://savemanager.site/about</loc>
-    <lastmod>2026-09-28T10:00:00+00:00</lastmod>
+    <loc>https://reel.savemanager.site/about</loc>
+    <lastmod>2026-11-03T10:00:00+00:00</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
 
   <!-- Contact Us & Creator Support Desk -->
   <url>
-    <loc>https://savemanager.site/contact</loc>
-    <lastmod>2026-09-28T10:00:00+00:00</lastmod>
+    <loc>https://reel.savemanager.site/contact</loc>
+    <lastmod>2026-11-03T10:00:00+00:00</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
 
   <!-- DMCA & Copyright Takedown Policy -->
   <url>
-    <loc>https://savemanager.site/dmca</loc>
-    <lastmod>2026-09-28T10:00:00+00:00</lastmod>
+    <loc>https://reel.savemanager.site/dmca</loc>
+    <lastmod>2026-11-03T10:00:00+00:00</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
 
   <!-- Privacy Policy & Cookie Disclosure -->
   <url>
-    <loc>https://savemanager.site/privacy</loc>
-    <lastmod>2026-09-28T10:00:00+00:00</lastmod>
+    <loc>https://reel.savemanager.site/privacy</loc>
+    <lastmod>2026-11-03T10:00:00+00:00</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
 
   <!-- Terms of Service & Acceptable Use Policy -->
   <url>
-    <loc>https://savemanager.site/terms</loc>
-    <lastmod>2026-09-28T10:00:00+00:00</lastmod>
+    <loc>https://reel.savemanager.site/terms</loc>
+    <lastmod>2026-11-03T10:00:00+00:00</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>

@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://savemanager.site/sitemap.xml
+Sitemap: https://reel.savemanager.site/sitemap.xml
