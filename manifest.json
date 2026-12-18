@@ -1,63 +1,86 @@
 {
   "id": "/",
-  "name": "AllInOne Video Downloader",
-  "short_name": "AllInOne",
-  "description": "Free All-in-One video downloader for Instagram Reels, TikTok (no watermark), YouTube Shorts & 1080p, Facebook, Pinterest, and Twitter/X.",
+  "name": "ClipHarbor",
+  "short_name": "ClipHarbor",
+  "description": "Save video, audio and photos from supported public links.",
   "start_url": "/?utm_source=pwa",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
-  "background_color": "#090a0f",
-  "theme_color": "#090a0f",
+  "display_override": [
+    "window-controls-overlay",
+    "standalone",
+    "minimal-ui"
+  ],
+  "background_color": "#181818",
+  "theme_color": "#181818",
   "orientation": "any",
-  "categories": ["utilities", "multimedia", "video"],
+  "categories": [
+    "utilities",
+    "multimedia",
+    "video"
+  ],
   "icons": [
     {
-      "src": "/logo-dark.png",
+      "src": "/assets/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/logo-dark.png",
+      "src": "/assets/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/logo-dark.png",
+      "src": "/assets/maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
-    },
-    {
-      "src": "/logo.jpg",
-      "sizes": "192x192 512x512",
-      "type": "image/jpeg",
-      "purpose": "any"
     }
   ],
   "shortcuts": [
     {
-      "name": "Instagram Reels",
+      "name": "Instagram posts and Reels",
       "short_name": "Instagram",
-      "description": "Download Instagram Reels and Videos in HD",
+      "description": "Check available files for Instagram posts and Reels",
       "url": "/#tab-instagram",
-      "icons": [{ "src": "/logo-dark.png", "sizes": "192x192" }]
+      "icons": [
+        {
+          "src": "/assets/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        }
+      ]
     },
     {
-      "name": "TikTok (No Watermark)",
+      "name": "TikTok videos",
       "short_name": "TikTok",
-      "description": "Download TikTok videos without watermark",
+      "description": "Check available files for TikTok videos",
       "url": "/#tab-tiktok",
-      "icons": [{ "src": "/logo-dark.png", "sizes": "192x192" }]
+      "icons": [
+        {
+          "src": "/assets/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        }
+      ]
     },
     {
-      "name": "YouTube 1080p & Shorts",
+      "name": "YouTube videos and Shorts",
       "short_name": "YouTube",
-      "description": "Download YouTube videos with audio",
+      "description": "Check available files for YouTube videos and Shorts",
       "url": "/#tab-youtube",
-      "icons": [{ "src": "/logo-dark.png", "sizes": "192x192" }]
+      "icons": [
+        {
+          "src": "/assets/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png",
+          "purpose": "any"
+        }
+      ]
     }
   ]
 }

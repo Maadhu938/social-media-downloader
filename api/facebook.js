@@ -104,20 +104,18 @@ export async function getFacebookMedia(url) {
     const downloadOptions = [];
     if (hdUrl) {
       downloadOptions.push({
-        label: 'HD Video (720p/1080p)',
-        quality: 'High Definition (MP4)',
+        label: 'HD Video',
+        quality: 'HD',
         format: 'mp4',
-        url: hdUrl,
-        sizeEstimate: '~20-50 MB'
+        url: hdUrl
       });
     }
     if (sdUrl) {
       downloadOptions.push({
-        label: 'SD Video (Normal)',
-        quality: 'Standard Quality (MP4)',
+        label: 'SD Video',
+        quality: 'SD',
         format: 'mp4',
-        url: sdUrl,
-        sizeEstimate: '~10-25 MB'
+        url: sdUrl
       });
     }
     if (thumbnailUrl) {
@@ -125,8 +123,7 @@ export async function getFacebookMedia(url) {
         label: 'Cover Image (JPG)',
         quality: 'High Resolution',
         format: 'jpg',
-        url: thumbnailUrl,
-        sizeEstimate: '~600 KB'
+        url: thumbnailUrl
       });
     }
 

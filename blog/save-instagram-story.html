@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('clipharbor_theme') || localStorage.getItem('savemanager_theme') || 'dark'; } catch {}</script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Saving an Instagram Story before it disappears | ClipHarbor</title>
+  <meta name="description" content="Find the right link for one frame and check whether it contains a photo or a playable clip.">
+  <link rel="canonical" href="https://reel.savemanager.site/blog/save-instagram-story">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Saving an Instagram Story before it disappears">
+  <meta property="og:image" content="https://reel.savemanager.site/images/story.webp">
+  <meta property="og:url" content="https://reel.savemanager.site/blog/save-instagram-story">
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" href="/assets/icon-32.png" type="image/png" sizes="32x32">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/touch-icon.png">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="/style.css">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Saving an Instagram Story before it disappears", "description": "Find the right link for one frame and check whether it contains a photo or a playable clip.", "image": "https://reel.savemanager.site/images/story.webp", "datePublished": "2026-12-18", "mainEntityOfPage": "https://reel.savemanager.site/blog/save-instagram-story", "author": {"@type": "Organization", "name": "ClipHarbor"}}</script>
+</head>
+
+<body>
+
+  <!-- Header -->
+  <header class="app-header">
+    <div class="header-inner container">
+      <a href="/" class="brand" id="logoLink"><img class="symbol" src="/favicon.svg" width="34" height="34" alt="">ClipHarbor</a>
+      <nav class="nav-cluster" aria-label="Main">
+        <a href="/" class="nav-link">Downloader</a>
+        <a href="/blog" class="nav-link">Blog</a>
+        <a href="/about" class="nav-link">About</a>
+        <a href="/contact" class="nav-link">Contact</a>
+      </nav>
+      <div class="action-cluster">
+
+        <button type="button" class="theme-icon-btn" id="themeToggleBtn" aria-label="Switch theme"><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#sun_max_fill"/></svg><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#moon_fill"/></svg></button>
+        <button type="button" class="tactile-btn header-btn" id="historyToggleBtn" aria-label="Media history">
+          <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#gobackward"/></svg><span class="btn-label-text">History</span><span class="history-pill" id="historyCount">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="content-page container">
+    <article class="article-post-header">
+      <nav class="breadcrumb-nav"><a href="/blog">All guides</a> / Instagram</nav>
+      <h1 class="article-post-title">Saving an Instagram Story before it disappears</h1>
+      <p class="article-post-meta">18 December 2026 · ClipHarbor</p>
+      <img class="article-art" alt="A phone showing a mountain sunset against an orange background" src="/images/story.webp" width="1672" height="941">
+      <div class="prose-card">
+        <p>You want the five-second video of the birthday candles going out. The next frame is a still photo of the cake. Both belong to the same account, and the difference between the links is easy to miss.</p>
+        <h2>Copy the link while the right frame is open</h2>
+        <p>Open the Story, move to the frame you want and use the share menu to copy its link. A direct link usually looks like <code>instagram.com/stories/name/123456789/</code>. The number identifies that frame. If you see only the account name, go back and copy the link from the Story itself.</p>
+        <p>Choose <strong>Instagram Story</strong> in the downloader, paste the link and select <strong>Extract</strong>. Check the preview before you save. If the cake appears instead of the candles, return to Instagram and copy the previous frame’s link.</p>
+        <h2>Choose the file that fits</h2>
+        <p>A still frame offers an image. For a clip, choose Video and play the saved file to check the sound. Music or interactive stickers added in Instagram may be separate from the underlying file. A photo with music can arrive as a still photo.</p>
+        <h2>When a Story won’t open</h2>
+        <p>Try opening the same link in a signed-out browser. A login prompt or an unavailable page can explain why the downloader cannot retrieve it. A new link cannot restore an expired Story. If you created it, check your own archive or camera roll. Otherwise, ask the creator for a copy.</p>
+        <p><a href="/?mode=story">Open the downloader</a></p>
+      </div>
+    </article>
+  </main>
+
+  <!-- Footer -->
+  <footer class="app-footer">
+    <div class="container footer-inner">
+      <strong>© 2026 ClipHarbor</strong>
+      <a href="/blog">Blog</a><a href="/about">About</a><a href="/contact">Contact</a>
+      <a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/dmca">Copyright</a>
+    </div>
+  </footer>
+
+  <!-- History drawer -->
+  <aside class="history-drawer" id="historyDrawer" aria-hidden="true">
+    <div class="history-drawer-header">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#clock"/></svg>
+        <h3 style="font-family: var(--font-display); font-size: 1.1rem; font-weight: 700;">History</h3>
+      </div>
+      <div style="display: flex; gap: 8px;">
+        <button type="button" class="tactile-btn" id="clearHistoryBtn"
+          style="padding: 4px 10px; font-size: 0.76rem;">Clear</button>
+        <button type="button" id="historyCloseBtn" aria-label="Close history"
+          style="background: none; border: none; color: var(--text-mid); font-size: 1.4rem; cursor: pointer;"><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#xmark"/></svg></button>
+      </div>
+    </div>
+    <div class="history-list" id="historyList"></div>
+  </aside>
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="/app.js"></script>
+</body>
+
+</html>

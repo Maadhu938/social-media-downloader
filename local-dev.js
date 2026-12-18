@@ -1,5 +1,5 @@
 /**
- * SaveManager - Local Development Server
+ * ClipHarbor - Local Development Server
  * Emulates Vercel Serverless Functions and serves static frontend assets locally
  * Powered by Node.js native HTTP (zero dependencies needed!)
  */
@@ -33,6 +33,8 @@ const MIME_TYPES = {
   '.txt': 'text/plain',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
   '.jpg': 'image/jpeg',
   '.ico': 'image/x-icon'
 };
@@ -145,13 +147,12 @@ const server = http.createServer(async (req, res) => {
   });
 });
 
-server.listen(PORT, () => {
+server.listen(PORT, process.env.HOST, () => {
   console.log(`
   =============================================================
-  🚀 SaveManager Local Server is running!
+  🚀 ClipHarbor Local Server is running!
   🌐 URL: http://localhost:${PORT}
   📦 Multi-Platform Support: Instagram, Facebook, Pinterest, YouTube
-  💰 Ads Service: Enabled (Demo Mode active)
   🗺️  Sitemap: http://localhost:${PORT}/sitemap.xml
   =============================================================
   `);

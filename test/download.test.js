@@ -1,0 +1,119 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { detectPlatform, prepareDownloads } from '../api/download.js';
+import { getYouTubeMedia } from '../api/youtube.js';
+import proxy from '../api/proxy.js';
+import { Writable } from 'node:stream';
+import { once } from 'node:events';
+
+const signed = 'https://cdn.cdninstagram.com/video.mp4?sig=a%2Fb%26c%3D&x=2';
+
+test('old video links labeled audio are replaced with a real extraction request', () => {
+  const { downloadOptions } = prepareDownloads({ id: 'test', downloadOptions: [
+    { url: signed, format: 'mp4', label: 'HD Video (Audio Included)' },
+    { url: signed, format: 'mp4', label: 'Audio Track (Original Sound)' },
+    { url: signed, format: 'mp3', label: 'Audio Track (MP3)' }
+  ] }, 'instagram');
+  assert.deepEqual(downloadOptions.map(o => o.type), ['video', 'audio']);
+  const audio = downloadOptions[1];
+  assert.equal(audio.label, 'Audio Only');
+  assert.equal(audio.format, 'mp3');
+  assert.equal(new URL(audio.proxyUrl).pathname, '/audio');
+  assert.equal(new URL(audio.proxyUrl).searchParams.get('url'), signed);
+});
+
+test('silent videos and images do not acquire an audio option', () => {
+  for (const opt of [{ format: 'mp4', hasAudio: false }, { format: 'jpg' }]) {
+    const result = prepareDownloads({ downloadOptions: [{ url: signed, ...opt }] }, 'instagram');
+    assert.equal(result.downloadOptions.length, 1);
+    assert.notEqual(result.downloadOptions[0].type, 'audio');
+  }
+});
+
+test('standalone YouTube audio keeps its real container and bitrate', async t => {
+  for (const [mimeType, ext] of [['audio/mp4; codecs="mp4a.40.2"', 'm4a'], ['audio/webm; codecs="opus"', 'webm']]) {
+    t.mock.method(globalThis, 'fetch', async () => Response.json({
+      streamingData: { adaptiveFormats: [
+        { mimeType: 'video/mp4', url: 'https://v.googlevideo.com/video', height: 720 },
+        { mimeType, url: 'https://v.googlevideo.com/audio', bitrate: 160000 }
+      ] }
+    }));
+    const media = await getYouTubeMedia('https://youtu.be/jNQXAC9IVRw');
+    const [video, audio] = prepareDownloads(media, 'youtube').downloadOptions;
+    assert.match(video.proxyUrl, /\/mux\?/);
+    assert.equal(audio.label, 'Audio Only');
+    assert.equal(audio.quality, '160 kbps');
+    assert.equal(audio.format, ext);
+    assert.ok(audio.filename.endsWith('.' + ext));
+    t.mock.restoreAll();
+  }
+});
+
+test('proxy preserves signed parameters and the audio MIME type', async t => {
+  let requested;
+  t.mock.method(globalThis, 'fetch', async url => {
+    requested = url;
+    return new Response(new Uint8Array([1, 2]));
+  });
+  const res = new Writable({ write(chunk, enc, done) { done(); } });
+  const headers = {};
+  res.setHeader = (key, value) => { headers[key] = value; };
+  const finished = once(res, 'finish');
+  await proxy({ method: 'GET', query: { url: signed, filename: 'track_audio.m4a' } }, res);
+  await finished;
+  assert.equal(requested, signed);
+  assert.equal(headers['Content-Type'], 'audio/mp4');
+  assert.match(headers['Content-Disposition'], /track_audio\.m4a/);
+});
+
+import { instagramLink, instagramItems, getInstagramMedia } from '../api/instagram.js';
+
+test('YouTube videos must use a required audio map even if a fallback claims sound', () => {
+  const url = 'https://v.googlevideo.com/watch';
+  const media = prepareDownloads({downloadOptions: [
+    {url, format:'mp4', label:'360p Video'},
+    {url:url + '2', format:'mp4', hasAudio:false}
+  ]}, 'youtube');
+  const videos = media.downloadOptions.filter(o => o.type === 'video');
+  assert.equal(videos.length, 1);
+  assert.equal(new URL(videos[0].proxyUrl).searchParams.get('require_audio'), '1');
+  assert.equal(new URL(videos[0].proxyUrl).pathname, '/mux');
+  assert.equal(videos[0].url, videos[0].proxyUrl);
+});
+
+const photo = {media_type:1, image_versions2:{candidates:[
+  {url:'https://cdn.cdninstagram.com/thumb.jpg',width:150,height:100},
+  {url:'https://cdn.cdninstagram.com/photo.jpg',width:1500,height:1000}
+]}};
+
+test('Instagram carousel preserves order, largest photos and per-clip audio', () => {
+  const link = instagramLink('https://www.instagram.com/p/abc123/?img_index=2');
+  const post = instagramItems({carousel_media:[photo,{video_versions:[{url:signed,height:720}]},photo]},link);
+  const {items} = prepareDownloads(post,'instagram');
+  assert.deepEqual(items.map(i => i.downloadOptions.map(o=>o.type)), [['image'],['video','audio'],['image']]);
+  assert.match(items[0].downloadOptions[0].url, /photo\.jpg/);
+  assert.notEqual(items[0].downloadOptions[0].filename,items[2].downloadOptions[0].filename);
+});
+
+test('a direct Story link uses the precise numeric ID and supports still images', async t => {
+  const url = 'https://www.instagram.com/stories/creator.name/1234567890123456789/?igsh=abcd';
+  let requested;
+  t.mock.method(globalThis,'fetch',async endpoint => {
+    requested = endpoint;
+    return Response.json({items:[{...photo,user:{username:'creator.name'}}]});
+  });
+  const item = await getInstagramMedia(url);
+  assert.match(requested, /\/1234567890123456789\/info\//);
+  assert.equal(item.downloadOptions[0].type,'image');
+  assert.equal(instagramLink('https://instagram.com/stories/creator/'),null);
+  assert.equal(instagramItems({...photo,expiring_at:1},instagramLink(url)),null);
+  assert.equal(instagramItems({...photo,user:{is_private:true}},instagramLink(url)),null);
+});
+
+test('YouTube audio enforcement follows the host regardless of the query string', () => {
+  assert.equal(detectPlatform('https://m.youtube.com/watch?v=abc&ref=instagram.com'), 'youtube');
+  assert.equal(detectPlatform('youtu.be/abc?ref=facebook.com'), 'youtube');
+  assert.equal(detectPlatform('https://www.pinterest.co.uk/pin/123'), 'pinterest');
+  assert.equal(detectPlatform('https://example.org/?ref=youtube.com'), null);
+  assert.equal(detectPlatform('https://notyoutube.com/watch?v=abc'), null);
+});

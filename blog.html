@@ -3,356 +3,128 @@
 
 <head>
   <meta charset="UTF-8">
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('clipharbor_theme') || localStorage.getItem('savemanager_theme') || 'dark'; } catch {}</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Creator Knowledge Base & Video Guides | AllInOne Video Downloader</title>
-  <meta name="description"
-    content="In-depth technical guides, tutorials, codec comparisons, and legal fair-use workflows for video editors, digital archivists, and content creators.">
+  <title>Media guides | ClipHarbor</title>
+  <meta name="description" content="Practical guides to saving, finding and playing photos, video and audio on your devices.">
   <link rel="canonical" href="https://reel.savemanager.site/blog">
-  <meta name="robots" content="index, follow">
-
-  <meta property="og:title" content="Creator Knowledge Base & Video Guides | AllInOne Video Downloader">
-  <meta property="og:description"
-    content="In-depth technical tutorials, codec comparisons, and legal workflows for video editors and creators.">
+  <meta property="og:title" content="Media guides | ClipHarbor">
+  <meta property="og:description" content="Practical guides to saving, finding and playing photos, video and audio on your devices.">
   <meta property="og:url" content="https://reel.savemanager.site/blog">
   <meta property="og:type" content="website">
-
-  <link rel="icon" type="image/jpeg" href="logo.jpg">
-  <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="style.css">
-
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "Blog",
-    "name": "AllInOne Video Downloader Creator Knowledge Base",
-    "url": "https://reel.savemanager.site/blog",
-    "description": "Technical tutorials, video codec deep-dives, and archival workflows for creators.",
-    "publisher": {
-      "@type": "Organization",
-      "name": "AllInOne Video Downloader",
-      "logo": {
-        "@type": "ImageObject",
-        "url": "https://reel.savemanager.site/logo.jpg"
-      }
-    }
-  }
-  </script>
-
-  <!-- Adsterra Monetization Engine -->
-  <!-- Popunder (Unit 31438830) -->
-  <script src="https://ironcomparable.com/4c/e0/23/4ce02395b8f181b80855aa54d48901fb.js"></script>
-  <!-- Social Bar (Unit 31438831) -->
-  <script src="https://pl31539330.profitableratecpmnetwork.com/91/48/97/914897037f33e47baf45b063103afa59.js"></script>
+  <meta property="og:image" content="https://reel.savemanager.site/assets/icon-512.png">
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" href="/assets/icon-32.png" type="image/png" sizes="32x32">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/touch-icon.png">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="/style.css">
 </head>
 
 <body>
-  <div class="mesh-glow"></div>
 
   <!-- Header -->
   <header class="app-header">
     <div class="header-inner container">
-      <a href="/" class="brand" id="logoLink">
-        <img src="/logo-dark.png" alt="AllInOne Video Downloader Logo" class="brand-logo-img logo-dark-theme">
-        <img src="/logo-light.png" alt="AllInOne Video Downloader Logo" class="brand-logo-img logo-light-theme">
-        <div class="brand-text">
-          <span>AllInOne</span>
-          <span class="brand-sub">Downloader</span>
-        </div>
-      </a>
-
-      <nav class="nav-cluster">
+      <a href="/" class="brand" id="logoLink"><img class="symbol" src="/favicon.svg" width="34" height="34" alt="">ClipHarbor</a>
+      <nav class="nav-cluster" aria-label="Main">
         <a href="/" class="nav-link">Downloader</a>
-        <a href="/blog" class="nav-link" style="color: var(--accent-light);">Guides & Blog</a>
+        <a href="/blog" class="nav-link">Blog</a>
         <a href="/about" class="nav-link">About</a>
         <a href="/contact" class="nav-link">Contact</a>
       </nav>
-
       <div class="action-cluster">
-        <button type="button" class="theme-icon-btn" id="themeToggleBtn" title="Toggle Light/Dark Theme"
-          aria-label="Toggle Theme">
-          <svg class="theme-icon moon-icon" width="20" height="20" viewBox="0 0 24 24" fill="none"
-            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-          </svg>
-        </button>
 
-        <button type="button" class="tactile-btn header-btn" id="historyToggleBtn" title="Open Media Vault"
-          aria-label="Media Vault">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10"></circle>
-            <polyline points="12 6 12 12 16 14"></polyline>
-          </svg>
-          <span class="btn-label-text">Vault</span>
-          <span class="history-pill" id="historyCount">0</span>
+        <button type="button" class="theme-icon-btn" id="themeToggleBtn" aria-label="Switch theme"><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#sun_max_fill"/></svg><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#moon_fill"/></svg></button>
+        <button type="button" class="tactile-btn header-btn" id="historyToggleBtn" aria-label="Media history">
+          <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#gobackward"/></svg><span class="btn-label-text">History</span><span class="history-pill" id="historyCount">0</span>
         </button>
       </div>
     </div>
   </header>
 
-  <main class="content-page container">
-    <div class="content-hero">
-      <div class="content-hero-badge">Publication & Knowledge Base</div>
-      <h1 class="content-hero-title">Video Engineering, Codecs & Creator Guides</h1>
-      <p class="content-hero-desc">
-        Comprehensive tutorials, container format breakdowns, and legal fair-use best practices curated by video
-        engineers and digital archivists.
-      </p>
+  <main class="reading-width journal journal-index">
+    <h1>Guides <em>&amp; notes</em></h1>
+    <p class="intro">Practical advice for saving and playing your media.</p>
+    <div class="topic-filters" role="group" aria-label="Filter guides">
+      <button type="button" aria-pressed="true">All</button>
+      <button type="button" aria-pressed="false">Devices</button>
+      <button type="button" aria-pressed="false">Instagram</button>
+      <button type="button" aria-pressed="false">YouTube</button>
+      <button type="button" aria-pressed="false">Pinterest</button>
+      <button type="button" aria-pressed="false">Audio</button>
+      <button type="button" aria-pressed="false">Formats</button>
     </div>
-
-    <!-- Filter Bar -->
-    <div class="blog-filter-bar">
-      <button type="button" class="blog-filter-pill active" onclick="filterBlog('all')">All Publications</button>
-      <button type="button" class="blog-filter-pill" onclick="filterBlog('youtube')">YouTube Guides</button>
-      <button type="button" class="blog-filter-pill" onclick="filterBlog('meta')">Instagram & Meta</button>
-      <button type="button" class="blog-filter-pill" onclick="filterBlog('codecs')">Codecs & Formats</button>
-      <button type="button" class="blog-filter-pill" onclick="filterBlog('audio')">Audio Extraction</button>
-    </div>
-
-    <!-- Adsterra 728x90 Banner -->
-    <div class="adsterra-banner-wrapper">
-      <div class="adsterra-banner-728">
-        <script>
-          atOptions = {
-            'key' : 'e9ba15ea193048d1a124b003c08803a1',
-            'format' : 'iframe',
-            'height' : 90,
-            'width' : 728,
-            'params' : {}
-          };
-        </script>
-        <script src="https://www.highrevenueformat.com/e9ba15ea193048d1a124b003c08803a1/invoke.js"></script>
-      </div>
-    </div>
-
-    <!-- Blog Grid -->
-    <div class="blog-grid" id="blogCardsGrid">
-      <!-- Article 1 -->
-      <article class="blog-card" data-category="youtube">
-        <div class="blog-card-banner yt">
-          <div class="blog-card-icon">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
-              <path
-                d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
-            </svg>
-          </div>
-        </div>
-        <div class="blog-card-body">
-          <div class="blog-card-tags">
-            <span class="blog-tag" style="color: #ef4444;">YouTube</span>
-            <span class="blog-tag">DASH Muxing</span>
-            <span class="blog-card-readtime">8 min read</span>
-          </div>
-          <h2 class="blog-card-title">How to Download YouTube Videos in 1080p & 4K with Synchronized Audio</h2>
-          <p class="blog-card-desc">
-            Understand YouTube's DASH adaptive streaming architecture, why 1080p streams separate video and audio
-            tracks, and how FastStart MP4 remuxing guarantees sound on mobile players.
-          </p>
-          <a href="/blog/how-to-download-youtube-videos-in-1080p-and-4k" class="blog-card-footer">
-            <span>Read Complete Guide</span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="5" y1="12" x2="19" y2="12"></line>
-              <polyline points="12 5 19 12 12 19"></polyline>
-            </svg>
-          </a>
-        </div>
-      </article>
-
-      <!-- Article 2 -->
-      <article class="blog-card" data-category="meta">
-        <div class="blog-card-banner ig">
-          <div class="blog-card-icon">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect>
-              <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path>
-              <line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line>
-            </svg>
-          </div>
-        </div>
-        <div class="blog-card-body">
-          <div class="blog-card-tags">
-            <span class="blog-tag" style="color: #ec4899;">Instagram</span>
-            <span class="blog-tag">Reels Archival</span>
-            <span class="blog-card-readtime">6 min read</span>
-          </div>
-          <h2 class="blog-card-title">The Complete Guide to Saving & Archiving Instagram Reels in High Resolution</h2>
-          <p class="blog-card-desc">
-            Learn how Meta routes MP4 video fragments, how to preserve pristine 1080x1920 portrait aspect ratios, and
-            ethical creator fair-use guidelines for repurposing short-form video.
-          </p>
-          <a href="/blog/instagram-reels-download-guide-offline-viewing" class="blog-card-footer">
-            <span>Read Complete Guide</span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="5" y1="12" x2="19" y2="12"></line>
-              <polyline points="12 5 19 12 12 19"></polyline>
-            </svg>
-          </a>
-        </div>
-      </article>
-
-      <!-- Article 3 -->
-      <article class="blog-card" data-category="codecs">
-        <div class="blog-card-banner codec">
-          <div class="blog-card-icon">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polygon points="23 7 16 12 23 17 23 7"></polygon>
-              <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
-            </svg>
-          </div>
-        </div>
-        <div class="blog-card-body">
-          <div class="blog-card-tags">
-            <span class="blog-tag" style="color: #3b82f6;">Engineering</span>
-            <span class="blog-tag">Video Codecs</span>
-            <span class="blog-card-readtime">11 min read</span>
-          </div>
-          <h2 class="blog-card-title">MP4 vs WebM, H.264 vs AV1: The Ultimate Video Codec & Container Breakdown</h2>
-          <p class="blog-card-desc">
-            An in-depth technical analysis comparing compression ratios, hardware decoding efficiency on iOS and
-            Android, bitrate thresholds, and container atom structures.
-          </p>
-          <a href="/blog/video-codecs-explained-mp4-vs-webm-h264-vs-av1" class="blog-card-footer">
-            <span>Read Complete Guide</span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="5" y1="12" x2="19" y2="12"></line>
-              <polyline points="12 5 19 12 12 19"></polyline>
-            </svg>
-          </a>
-        </div>
-      </article>
-
-      <!-- Article 4 -->
-      <article class="blog-card" data-category="meta">
-        <div class="blog-card-banner pin">
-          <div class="blog-card-icon">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor">
-              <path
-                d="M12 0a12 12 0 0 0-4.37 23.18c-.06-.94-.1-2.39.02-3.42l.85-3.6s-.21-.43-.21-1.07c0-1 .58-1.75 1.3-1.75.62 0 .91.46.91 1.02 0 .62-.39 1.55-.6 2.41-.17.72.36 1.3 1.07 1.3 1.28 0 2.27-1.35 2.27-3.3 0-1.73-1.24-2.94-3.01-2.94-2.05 0-3.26 1.54-3.26 3.13 0 .62.24 1.28.54 1.64.06.07.07.13.05.2-.06.24-.19.78-.22.89-.04.14-.12.17-.28.1-1.04-.48-1.69-2-1.69-3.22 0-2.62 1.9-5.03 5.49-5.03 2.88 0 5.12 2.05 5.12 4.8 0 2.86-1.8 5.17-4.3 5.17-.84 0-1.63-.44-1.9-.95l-.52 1.97c-.19.72-.7 1.63-1.04 2.18A11.98 11.98 0 0 0 12 24c6.63 0 12-5.37 12-12S18.63 0 12 0z" />
-            </svg>
-          </div>
-        </div>
-        <div class="blog-card-body">
-          <div class="blog-card-tags">
-            <span class="blog-tag" style="color: #e11d48;">Pinterest</span>
-            <span class="blog-tag">Design Archival</span>
-            <span class="blog-card-readtime">7 min read</span>
-          </div>
-          <h2 class="blog-card-title">How to Download Pinterest Videos, Reels & High-Res Story Pins</h2>
-          <p class="blog-card-desc">
-            Master the technique for inspecting Pinterest HLS playlists (m3u8), overcoming 720p compression limits, and
-            curating offline mood boards for creative design projects.
-          </p>
-          <a href="/blog/how-to-download-pinterest-videos-and-gifs" class="blog-card-footer">
-            <span>Read Complete Guide</span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="5" y1="12" x2="19" y2="12"></line>
-              <polyline points="12 5 19 12 12 19"></polyline>
-            </svg>
-          </a>
-        </div>
-      </article>
-
-      <!-- Article 5 -->
-      <article class="blog-card" data-category="audio">
-        <div class="blog-card-banner audio">
-          <div class="blog-card-icon">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M9 18V5l12-2v13"></path>
-              <circle cx="6" cy="18" r="3"></circle>
-              <circle cx="18" cy="16" r="3"></circle>
-            </svg>
-          </div>
-        </div>
-        <div class="blog-card-body">
-          <div class="blog-card-tags">
-            <span class="blog-tag" style="color: #10b981;">Audio Engineering</span>
-            <span class="blog-tag">MP3 & AAC</span>
-            <span class="blog-card-readtime">9 min read</span>
-          </div>
-          <h2 class="blog-card-title">How to Extract Studio-Quality Audio (MP3 & AAC) from Streaming Videos</h2>
-          <p class="blog-card-desc">
-            A comprehensive guide comparing sample rates (44.1kHz vs 48kHz), lossy vs lossless transcoding, and how to
-            extract pure 320kbps audio streams without degradation.
-          </p>
-          <a href="/blog/extract-audio-from-video-mp3-guide" class="blog-card-footer">
-            <span>Read Complete Guide</span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <line x1="5" y1="12" x2="19" y2="12"></line>
-              <polyline points="12 5 19 12 12 19"></polyline>
-            </svg>
-          </a>
-        </div>
-      </article>
-    </div>
+    <ul class="journal-list">
+      <li data-topic="Devices"><a href="/blog/find-downloaded-files"><img src="/images/find.webp" alt="" width="320" height="180" loading="lazy">
+        <div><span>Devices</span><h3>Where did my download go?</h3><p>Find a saved file on Android, iPhone, iPad, Windows, Mac, Linux or Chromebook.</p></div>
+        <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#chevron_right"/></svg>
+      </a></li>
+      <li data-topic="Formats"><a href="/blog/choose-video-file-size"><img src="/images/size.webp" alt="" width="320" height="180" loading="lazy">
+        <div><span>Formats</span><h3>How much space will a video take?</h3><p>Estimate the size of a video before a trip and decide when a smaller copy will do.</p></div>
+        <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#chevron_right"/></svg>
+      </a></li>
+      <li data-topic="Devices"><a href="/blog/transfer-video-between-devices"><img src="/images/transfer.webp" alt="" width="320" height="180" loading="lazy">
+        <div><span>Devices</span><h3>Move a video from your phone to a computer</h3><p>Copy the file, check its quality and make sure it plays away from the original device.</p></div>
+        <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#chevron_right"/></svg>
+      </a></li>
+      <li data-topic="Instagram"><a href="/blog/save-instagram-carousel-photos-videos"><img src="/images/carousel.webp" alt="" width="320" height="180" loading="lazy">
+        <div><span>Instagram</span><h3>How to save an Instagram carousel in order</h3><p>Keep the photos, videos and sequence of a multi-part post together.</p></div>
+        <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#chevron_right"/></svg>
+      </a></li>
+      <li data-topic="Instagram"><a href="/blog/save-instagram-story"><img src="/images/story.webp" alt="" width="320" height="180" loading="lazy">
+        <div><span>Instagram</span><h3>Saving an Instagram Story before it disappears</h3><p>Find the right link for one frame and check whether it contains a photo or a playable clip.</p></div>
+        <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#chevron_right"/></svg>
+      </a></li>
+      <li data-topic="YouTube"><a href="/blog/youtube-video-with-sound"><img src="/images/sound.webp" alt="" width="320" height="180" loading="lazy">
+        <div><span>YouTube</span><h3>Why a YouTube download can play without sound</h3><p>Understand separate tracks and check the audio in your saved MP4 before going offline.</p></div>
+        <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#chevron_right"/></svg>
+      </a></li>
+      <li data-topic="YouTube"><a href="/blog/how-to-download-youtube-videos-in-1080p-and-4k"><img src="/images/resolution.webp" alt="" width="320" height="180" loading="lazy">
+        <div><span>YouTube</span><h3>Saving YouTube videos in 1080p and 4K</h3><p>How to choose from the available resolutions and check the picture and sound.</p></div>
+        <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#chevron_right"/></svg>
+      </a></li>
+      <li data-topic="Instagram"><a href="/blog/instagram-reels-download-guide-offline-viewing"><img src="/images/reels.webp" alt="" width="320" height="180" loading="lazy">
+        <div><span>Instagram</span><h3>Saving Instagram Reels for offline viewing</h3><p>Copy a Reel link and check that the file plays on your phone, tablet or computer.</p></div>
+        <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#chevron_right"/></svg>
+      </a></li>
+      <li data-topic="Formats"><a href="/blog/video-codecs-explained-mp4-vs-webm-h264-vs-av1"><img src="/images/codecs.webp" alt="" width="320" height="180" loading="lazy">
+        <div><span>Formats</span><h3>MP4, WebM, H.264 and AV1 explained</h3><p>Why two files with the same extension can play differently on the same device.</p></div>
+        <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#chevron_right"/></svg>
+      </a></li>
+      <li data-topic="Pinterest"><a href="/blog/how-to-download-pinterest-videos-and-gifs"><img src="/images/pins.webp" alt="" width="320" height="180" loading="lazy">
+        <div><span>Pinterest</span><h3>Downloading photos and videos from Pinterest</h3><p>Tell a still image from an animated Pin and check what a short link opens.</p></div>
+        <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#chevron_right"/></svg>
+      </a></li>
+      <li data-topic="Audio"><a href="/blog/extract-audio-from-video-mp3-guide"><img src="/images/audio.webp" alt="" width="320" height="180" loading="lazy">
+        <div><span>Audio</span><h3>Extracting audio from a video</h3><p>Choose between a separate soundtrack and an MP3, then check playback on your device.</p></div>
+        <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#chevron_right"/></svg>
+      </a></li>
+    </ul>
+  <!-- End of guides -->
   </main>
 
   <!-- Footer -->
   <footer class="app-footer">
-    <div class="footer-grid container">
-      <div>
-        <div class="brand" style="margin-bottom: 12px;">
-          <img src="/logo-dark.png" alt="SaveManager Logo" class="brand-logo-img logo-dark-theme">
-          <img src="/logo-light.png" alt="SaveManager Logo" class="brand-logo-img logo-light-theme">
-          <span class="brand-text">SaveManager</span>
-        </div>
-        <p class="footer-desc">
-          Professional media manifest extractor for creators, editors, and curators.
-        </p>
-      </div>
-
-      <div class="footer-links">
-        <h4>Engines</h4>
-        <ul>
-          <li><a href="/#instagram">Instagram Reels</a></li>
-          <li><a href="/#facebook">Facebook Video</a></li>
-          <li><a href="/#pinterest">Pinterest Pin</a></li>
-          <li><a href="/#youtube">YouTube Shorts</a></li>
-        </ul>
-      </div>
-
-      <div class="footer-links">
-        <h4>Resources & Blog</h4>
-        <ul>
-          <li><a href="/blog" style="color: var(--accent-light);">Creator Knowledge Base</a></li>
-          <li><a href="/blog/how-to-download-youtube-videos-in-1080p-and-4k">YouTube 1080p Guide</a></li>
-          <li><a href="/blog/video-codecs-explained-mp4-vs-webm-h264-vs-av1">Video Codecs Explained</a></li>
-          <li><a href="/sitemap.xml">XML Sitemap</a></li>
-        </ul>
-      </div>
-
-      <div class="footer-links">
-        <h4>Company & Legal</h4>
-        <ul>
-          <li><a href="/about">About Us</a></li>
-          <li><a href="/contact">Contact Support</a></li>
-          <li><a href="/dmca">DMCA Notice</a></li>
-          <li><a href="/privacy">Privacy Policy</a></li>
-          <li><a href="/terms">Terms of Service</a></li>
-        </ul>
-      </div>
-    </div>
-
-    <div class="footer-bottom container">
-      <span>&copy; 2026 AllInOne Video Downloader. Independent creator tool. Not affiliated with Meta, Instagram, Pinterest, or
-        YouTube.</span>
-      <span style="font-family: var(--font-mono); font-size: 0.74rem;">SSL 256-BIT ENCRYPTED</span>
+    <div class="container footer-inner">
+      <strong>© 2026 ClipHarbor</strong>
+      <a href="/blog">Blog</a><a href="/about">About</a><a href="/contact">Contact</a>
+      <a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/dmca">Copyright</a>
     </div>
   </footer>
 
-  <!-- Recent Vault Drawer -->
+  <!-- History drawer -->
   <aside class="history-drawer" id="historyDrawer" aria-hidden="true">
     <div class="history-drawer-header">
       <div style="display: flex; align-items: center; gap: 8px;">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="10"></circle>
-          <polyline points="12 6 12 12 16 14"></polyline>
-        </svg>
-        <h3 style="font-family: var(--font-display); font-size: 1.1rem; font-weight: 700;">Media Vault</h3>
+        <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#clock"/></svg>
+        <h3 style="font-family: var(--font-display); font-size: 1.1rem; font-weight: 700;">History</h3>
       </div>
       <div style="display: flex; gap: 8px;">
         <button type="button" class="tactile-btn" id="clearHistoryBtn"
           style="padding: 4px 10px; font-size: 0.76rem;">Clear</button>
-        <button type="button" id="historyCloseBtn"
-          style="background: none; border: none; color: var(--text-mid); font-size: 1.4rem; cursor: pointer;">&times;</button>
+        <button type="button" id="historyCloseBtn" aria-label="Close history"
+          style="background: none; border: none; color: var(--text-mid); font-size: 1.4rem; cursor: pointer;"><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#xmark"/></svg></button>
       </div>
     </div>
     <div class="history-list" id="historyList"></div>
@@ -362,22 +134,6 @@
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/app.js"></script>
-  <script>
-    function filterBlog(category) {
-      const pills = document.querySelectorAll('.blog-filter-pill');
-      pills.forEach(p => p.classList.remove('active'));
-      event.target.classList.add('active');
-
-      const cards = document.querySelectorAll('.blog-card');
-      cards.forEach(card => {
-        if (category === 'all' || card.getAttribute('data-category') === category) {
-          card.style.display = 'flex';
-        } else {
-          card.style.display = 'none';
-        }
-      });
-    }
-  </script>
 </body>
 
 </html>

@@ -1,14 +1,16 @@
 """
-SaveManager yt-dlp Micro-Backend
-High-performance video extractor and audio/video muxer powered by yt-dlp & FFmpeg.
-Supports Instagram, YouTube, Facebook, TikTok, Pinterest, Twitter, and 1000+ sites.
+ClipHarbor yt-dlp Micro-Backend
+Media extraction and track muxing with yt-dlp and FFmpeg.
 Includes support for authenticated sessions (cookies) and DASH stream muxing.
 """
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 import yt_dlp
+from yt_dlp.extractor.instagram import InstagramIE, InstagramStoryIE
 import os
 import re
 import json
@@ -16,9 +18,9 @@ import time
 import shutil
 import tempfile
 import subprocess
-from urllib.parse import quote, unquote
+from urllib.parse import urlencode, urlsplit
 
-app = FastAPI(title="SaveManager yt-dlp Extractor Engine", version="1.2.0")
+app = FastAPI(title="ClipHarbor yt-dlp Extractor Engine", version="1.2.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -38,20 +40,25 @@ def format_bytes(size):
     return f"{size:.1f} TB"
 
 def detect_platform(url: str) -> str:
-    clean = url.lower()
-    if 'instagram.com' in clean:
-        return 'instagram'
-    if 'facebook.com' in clean or 'fb.watch' in clean:
-        return 'facebook'
-    if 'pinterest.com' in clean or 'pin.it' in clean:
-        return 'pinterest'
-    if 'youtube.com' in clean or 'youtu.be' in clean:
-        return 'youtube'
-    if 'tiktok.com' in clean:
-        return 'tiktok'
-    if 'twitter.com' in clean or 'x.com' in clean:
-        return 'twitter'
-    return 'video'
+    host = (urlsplit(url).hostname or "").rstrip(".")
+
+    def matches(*domains):
+        return any(host == domain or host.endswith("." + domain) for domain in domains)
+
+    if matches("instagram.com"):
+        return "instagram"
+    if matches("facebook.com", "fb.watch", "fb.com"):
+        return "facebook"
+    if matches("pin.it") or re.search(r"(^|\.)pinterest\.(?:com|(?:com?\.)?[a-z]{2})$", host):
+        return "pinterest"
+    if matches("youtube.com", "youtu.be"):
+        return "youtube"
+    if matches("tiktok.com"):
+        return "tiktok"
+    if matches("twitter.com", "x.com"):
+        return "twitter"
+    return "video"
+
 
 def get_ffmpeg_binary() -> str:
     """Find system ffmpeg or fallback to imageio-ffmpeg static binary"""
@@ -153,97 +160,232 @@ def health_check():
     node_bin = shutil.which("node") or shutil.which("deno")
     return {
         "status": "online",
-        "service": "SaveManager yt-dlp Engine",
+        "service": "ClipHarbor yt-dlp Engine",
         "yt_dlp_version": yt_dlp.version.__version__,
         "has_cookies": bool(cookie_path),
-        "has_ffmpeg": bool(shutil.which(ffmpeg_bin) or os.path.exists(ffmpeg_bin) or ffmpeg_bin == "ffmpeg"),
+        "has_ffmpeg": bool(shutil.which(ffmpeg_bin) or os.path.exists(ffmpeg_bin)),
         "has_node": bool(node_bin),
         "node_path": node_bin
     }
 
-@app.get("/mux")
-async def mux_streams(
-    video_url: str = Query(..., description="Direct video stream URL"),
-    audio_url: str = Query(..., description="Direct audio stream URL"),
-    filename: str = Query("video.mp4", description="Output filename")
-):
-    """
-    On-the-fly FFmpeg DASH Muxer:
-    Combines separate video stream and audio stream into a single standard MP4 file with AAC sound,
-    with faststart moov atom header for full compatibility on all mobile devices and desktop players.
-    """
-    clean_filename = re.sub(r'[^a-zA-Z0-9_.-]', '_', filename)
-    if not clean_filename.endswith('.mp4'):
-        clean_filename += '.mp4'
-    
-    referer = "https://www.instagram.com/"
-    if "googlevideo.com" in video_url or "youtube.com" in video_url:
-        referer = "https://www.youtube.com/"
-    elif "fbcdn.net" in video_url or "facebook.com" in video_url:
-        referer = "https://www.facebook.com/"
-    elif "pinimg.com" in video_url or "pinterest.com" in video_url:
-        referer = "https://www.pinterest.com/"
-    elif "tiktok.com" in video_url or "byteoversea.com" in video_url:
-        referer = "https://www.tiktok.com/"
-    elif "twimg.com" in video_url or "twitter.com" in video_url or "x.com" in video_url:
-        referer = "https://twitter.com/"
+# Only media hosts from supported platforms may be passed to FFmpeg.
+MEDIA_HOSTS = {
+    "youtube.com": ("googlevideo.com", "youtube.com"),
+    "instagram.com": ("cdninstagram.com", "instagram.com"),
+    "facebook.com": ("fbcdn.net", "facebook.com"),
+    "pinterest.com": ("pinimg.com",),
+    "tiktok.com": ("tiktokcdn.com", "tiktokcdn-us.com", "tiktokv.com", "byteoversea.com", "muscdn.com"),
+    "twitter.com": ("twimg.com",),
+}
 
-    headers_opt = f"User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36\r\nReferer: {referer}\r\n"
-    ffmpeg_bin = get_ffmpeg_binary()
 
-    temp_out = os.path.join(tempfile.gettempdir(), f"mux_{int(time.time()*1000)}_{clean_filename}")
-
-    cmd = [
-        ffmpeg_bin,
-        "-y",
-        "-headers", headers_opt,
-        "-i", video_url,
-        "-headers", headers_opt,
-        "-i", audio_url,
-        "-map", "0:v:0",
-        "-map", "1:a:0?",
-        "-c:v", "copy",
-        "-c:a", "aac",
-        "-b:a", "192k",
-        "-avoid_negative_ts", "make_zero",
-        "-shortest",
-        "-movflags", "+faststart",
-        temp_out
-    ]
-
+def media_origin(url):
     try:
-        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
-        if proc.returncode != 0 or not os.path.exists(temp_out):
-            raise Exception("FFmpeg failed to produce output file")
+        parsed = urlsplit(url)
+        if (parsed.scheme not in ("http", "https") or parsed.username is not None
+                or parsed.port not in (None, 80, 443) or "\\" in url or any(c.isspace() for c in url)):
+            return None
+        host = parsed.hostname or ""
+        for site, domains in MEDIA_HOSTS.items():
+            if any(host == domain or host.endswith("." + domain) for domain in domains):
+                return "https://www." + site + "/"
+    except ValueError:
+        pass
+    return None
 
-        def iterfile():
-            try:
-                with open(temp_out, "rb") as f:
-                    while chunk := f.read(65536):
-                        yield chunk
-            finally:
-                if os.path.exists(temp_out):
-                    try:
-                        os.remove(temp_out)
-                    except Exception:
-                        pass
 
-        file_size = os.path.getsize(temp_out)
-        return StreamingResponse(
-            iterfile(),
-            media_type="video/mp4",
-            headers={
-                "Content-Disposition": f'attachment; filename="{clean_filename}"',
-                "Content-Length": str(file_size)
-            }
-        )
-    except Exception as e:
-        if os.path.exists(temp_out):
-            try:
-                os.remove(temp_out)
-            except Exception:
-                pass
-        raise HTTPException(status_code=500, detail=f"FFmpeg muxing failed: {str(e)}")
+def ffmpeg_input(url):
+    origin = media_origin(url)
+    if not origin:
+        raise HTTPException(400, "Unsupported media host.")
+    return ["-protocol_whitelist", "https,http,tls,tcp,crypto", "-rw_timeout", "20000000",
+            "-user_agent", "Mozilla/5.0", "-referer", origin, "-i", url]
+
+
+def render_file(inputs, output, filename, ext, mime):
+    name = re.sub(r"[^a-zA-Z0-9_.-]", "_", filename)[:120]
+    name = os.path.splitext(name)[0] + "." + ext
+    directory = tempfile.TemporaryDirectory(prefix="clipharbor_")
+    path = os.path.join(directory.name, "output." + ext)
+    cmd = [get_ffmpeg_binary(), "-nostdin", "-loglevel", "error", *inputs, *output, path]
+    try:
+        subprocess.run(cmd, check=True, stderr=subprocess.PIPE, timeout=180)
+        if not os.path.getsize(path):
+            raise HTTPException(502, "The source returned an empty file.")
+        return FileResponse(path, media_type=mime, filename=name, background=BackgroundTask(directory.cleanup))
+    except Exception as exc:
+        directory.cleanup()
+        if isinstance(exc, HTTPException):
+            raise
+        if isinstance(exc, subprocess.TimeoutExpired):
+            raise HTTPException(504, "Media processing timed out. Try a shorter clip.") from exc
+        if isinstance(exc, FileNotFoundError):
+            raise HTTPException(503, "Media processing is unavailable.") from exc
+        if isinstance(exc, subprocess.CalledProcessError) and b"matches no streams" in exc.stderr:
+            raise HTTPException(422, "This media has no matching track.") from exc
+        raise HTTPException(502, "Could not prepare this file. Extract the link again.") from exc
+
+
+@app.get("/audio")
+def audio_only(url: str, filename: str = "audio.mp3", format: str = "mp3"):
+    # Copy standalone YouTube tracks on the same host that obtained their signed URLs.
+    # Combined sources must be demuxed, with the video explicitly excluded.
+    outputs = {
+        "mp3": ("audio/mpeg", ["-c:a", "libmp3lame", "-q:a", "2"]),
+        "m4a": ("audio/mp4", ["-c:a", "copy", "-movflags", "+faststart"]),
+        "webm": ("audio/webm", ["-c:a", "copy"]),
+    }
+    if format not in outputs:
+        raise HTTPException(400, "Unsupported audio format.")
+    mime, codec = outputs[format]
+    return render_file(ffmpeg_input(url), ["-map", "0:a:0", "-vn", *codec], filename, format, mime)
+
+
+@app.get("/mux")
+def mux_streams(video_url: str, audio_url: str | None = None, filename: str = "video.mp4",
+                require_audio: bool = False):
+    inputs = ffmpeg_input(video_url)
+    if audio_url:
+        inputs += ffmpeg_input(audio_url)
+    # Require a real audio track even for a single progressive YouTube input.
+    required = require_audio or media_origin(video_url) == "https://www.youtube.com/"
+    audio_map = "1:a:0" if audio_url else ("0:a:0" if required else "0:a:0?")
+    output = ["-abort_on", "empty_output_stream", "-map", "0:v:0", "-map", audio_map,
+              "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-avoid_negative_ts", "make_zero",
+              "-shortest", "-movflags", "+faststart"]
+    return render_file(inputs, output, filename, "mp4", "video/mp4")
+
+
+AUDIO_EXTENSIONS = {"m4a", "mp3", "aac", "opus", "wav", "ogg", "flac", "weba", "mka"}
+
+
+def is_manifest(fmt):
+    return "m3u8" in (fmt.get("protocol") or "") or ".m3u8" in urlsplit(fmt["url"]).path.lower()
+
+
+class InstagramPhotos:
+    """Keep stills in yt-dlp's post and Story results, which normally skip photos."""
+
+    def _extract_product_media(self, product_media):
+        media = super()._extract_product_media(product_media)
+        if product_media.get("media_type") == 1 and not media.get("formats"):
+            image = max(media.get("thumbnails") or [], key=lambda t: t.get("width") or 0, default=None)
+            if image:
+                # Mark the still explicitly so a video's poster is never offered as the post.
+                media["photo"] = image
+                media["formats"] = [{"url": image["url"], "ext": "jpg", "format_id": "photo"}]
+        return media
+
+
+class InstagramPostPhotosIE(InstagramPhotos, InstagramIE):
+    pass
+
+
+class InstagramStoryPhotosIE(InstagramPhotos, InstagramStoryIE):
+    pass
+
+
+def build_media(info, platform, base_url):
+    media_id = str(info.get("id") or "media")
+    if platform == "instagram" and info.get("photo"):
+        photo = info["photo"]
+        path = urlsplit(photo["url"]).path
+        ext = os.path.splitext(path)[1].lower().lstrip(".")
+        size = f"{photo['width']} × {photo['height']}" if photo.get("width") and photo.get("height") else "Original"
+        return {"id": media_id, "platform": platform, "title": info.get("description") or "Instagram photo",
+                "author": info.get("uploader") or info.get("channel") or "Instagram",
+                "thumbnail": photo["url"], "videoUrl": None,
+                "downloadOptions": [{"type": "image", "label": "Photo", "quality": size,
+                                     "format": ext if ext in ("jpg", "jpeg", "webp", "png", "avif") else "jpg",
+                                     "url": photo["url"]}]}
+    audio, combined, silent = [], [], []
+    for fmt in info.get("formats") or [info]:
+        url = fmt.get("url") or ""
+        ext = (fmt.get("ext") or "").lower()
+        vc, ac = fmt.get("vcodec"), fmt.get("acodec")
+        if (not url.startswith(("https://", "http://")) or fmt.get("has_drm")
+                or ext in {"mhtml", "jpg", "png", "webp", "gif", "mpd"}
+                or fmt.get("protocol") not in (None, "http", "https", "m3u8", "m3u8_native")
+                or (vc == "none" and ac == "none")):
+            continue
+        if is_manifest(fmt) and not media_origin(url):
+            continue
+        audio_hint = ext in AUDIO_EXTENSIONS or "audio" in str(fmt.get("format_id")).lower()
+        if vc == "none" or (ac != "none" and not vc and not fmt.get("height") and not fmt.get("width") and audio_hint):
+            audio.append(fmt)
+        elif ac == "none":
+            silent.append(fmt)
+        else:
+            combined.append(fmt)
+
+    def size(fmt):
+        return format_bytes(fmt.get("filesize") or fmt.get("filesize_approx"))
+
+    def rank(fmt):
+        return (fmt.get("height") or 0, not is_manifest(fmt), fmt.get("ext") == "mp4", fmt.get("tbr") or 0)
+
+    combined.sort(key=rank, reverse=True)
+    best_audio = max(audio, key=lambda f: (f.get("language_preference") or 0, not is_manifest(f),
+                                           f.get("abr") or f.get("tbr") or 0), default=None)
+    source = best_audio or (combined[0] if combined else None)
+    options = []
+    seen = set()
+    for fmt in combined + sorted(silent, key=rank, reverse=True):
+        height = fmt.get("height")
+        if height in seen:
+            continue
+        quality = f"{height}p" if height else "Original"
+        url = fmt["url"]
+        ext = fmt.get("ext") or "mp4"
+        video_only = fmt.get("acodec") == "none"
+        pair = source if video_only and source and media_origin(source["url"]) and media_origin(url) else None
+        if platform == "youtube" and ((video_only and not pair) or not media_origin(url)):
+            continue
+        processed = platform == "youtube" or bool(pair) or is_manifest(fmt)
+        if processed:
+            params = {"video_url": url, "filename": f"{platform}_{media_id}_{quality}.mp4"}
+            if platform == "youtube":
+                params["require_audio"] = "1"
+            if pair:
+                params["audio_url"] = pair["url"]
+            url = f"{base_url}/mux?{urlencode(params)}"
+            ext = "mp4"
+        has_audio = bool(pair) or not video_only
+        seen.add(height)
+        options.append({"type": "video", "label": f"{quality} Video" if has_audio else f"{quality} Video Only",
+                        "quality": quality, "format": ext, "url": url, "hasAudio": has_audio,
+                        "sizeEstimate": None if processed else size(fmt)})
+
+    options.sort(key=lambda opt: int(opt["quality"][:-1]) if opt["quality"].endswith("p") else 0, reverse=True)
+    preview = next((f["url"] for f in combined if not is_manifest(f)), None)
+    if source:
+        url = source["url"]
+        ext = (source.get("ext") or "m4a").lower()
+        if ext == "mp4":
+            ext = "m4a"
+        transcode = not best_audio or is_manifest(source)
+        if transcode:
+            ext = "mp3"
+        use_backend = transcode or (platform == "youtube" and ext in ("webm", "m4a"))
+        if use_backend and media_origin(url):
+            params = {"url": url, "format": ext, "filename": f"{platform}_{media_id}_audio.{ext}"}
+            url = f"{base_url}/audio?{urlencode(params)}"
+        elif transcode:
+            url = None
+        if url:
+            bitrate = source.get("abr") or source.get("tbr")
+            options.append({"type": "audio", "label": "Audio Only", "format": ext, "url": url,
+                            "quality": f"{round(bitrate)} kbps" if bitrate and not transcode else None,
+                            "sizeEstimate": None if transcode else size(source)})
+    if not options:
+        if platform == "youtube" and silent:
+            raise HTTPException(422, "YouTube did not provide a soundtrack for this video.")
+        raise HTTPException(422, "No downloadable video or audio tracks were found.")
+    return {"id": media_id, "title": info.get("title") or "Saved media",
+            "author": info.get("uploader") or info.get("channel") or info.get("creator") or "Creator",
+            "thumbnail": info.get("thumbnail") or "", "duration": info.get("duration"),
+            "platform": platform, "videoUrl": preview, "downloadOptions": options}
+
 
 @app.api_route("/extract", methods=["GET", "POST"])
 async def extract_media(request: Request, url: str = Query(None)):
@@ -255,271 +397,60 @@ async def extract_media(request: Request, url: str = Query(None)):
         except Exception:
             pass
 
-    if not target_url:
-        raise HTTPException(status_code=400, detail="Missing required 'url' parameter")
+    if not isinstance(target_url, str) or not target_url.startswith(("https://", "http://")):
+        raise HTTPException(400, "Please enter a valid media URL.")
+    return await run_in_threadpool(extract_sync, target_url, str(request.base_url).rstrip("/"))
 
+
+def extract_sync(target_url, base_url):
     platform = detect_platform(target_url)
-
-    # Dynamic platform referer
-    referer = "https://www.instagram.com/"
-    if platform == 'youtube':
-        referer = "https://www.youtube.com/"
-    elif platform == 'facebook':
-        referer = "https://www.facebook.com/"
-    elif platform == 'pinterest':
-        referer = "https://www.pinterest.com/"
-    elif platform == 'tiktok':
-        referer = "https://www.tiktok.com/"
-    elif platform == 'twitter':
-        referer = "https://twitter.com/"
-
     ydl_opts = {
         'quiet': True,
         'no_warnings': True,
         'skip_download': True,
         'noplaylist': True,
-        'extract_flat': False,
-        'http_headers': {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
-            'Accept-Language': 'en-US,en;q=0.9',
-            'Referer': referer,
-        }
+        'playlistend': 20 if platform == 'instagram' else 1,
+        'socket_timeout': 15,
+        'js_runtimes': {name: {} for name in ("deno", "node") if shutil.which(name)},
     }
 
-    # Enable challenge solver (Node/Deno) so YouTube 720p, 1080p, 4K and audio streams are fully decrypted
-    for rt in ['node', 'deno', 'bun', 'quickjs']:
-        if shutil.which(rt):
-            ydl_opts['js_runtimes'] = {rt: {}}
-            ydl_opts['remote_components'] = ['ejs:github']
-            break
-
-    # Authenticated Session support for age-restricted Instagram content
-    # Netscape cookiefile is strictly scoped to .instagram.com (never leaked to YouTube or other hosts)
-    cookie_path = ensure_cookie_file()
-    if cookie_path:
-        ydl_opts['cookiefile'] = cookie_path
-
+    if platform == "instagram":
+        cookie_path = ensure_cookie_file()
+        if cookie_path:
+            ydl_opts["cookiefile"] = cookie_path
 
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(target_url, download=False)
+            key = None
+            if platform == "instagram":
+                for extractor in (InstagramStoryPhotosIE, InstagramPostPhotosIE):
+                    if extractor.suitable(target_url):
+                        ydl.add_info_extractor(extractor())
+                        key = extractor.ie_key()
+                        break
+            info = ydl.extract_info(target_url, download=False, ie_key=key)
+            if info and "entries" in info:
+                entries = [item for item in info["entries"] or [] if item]
+                if platform == "instagram" and len(entries) > 1:
+                    items = []
+                    for entry in entries:
+                        try:
+                            items.append(build_media(entry, platform, base_url))
+                        except HTTPException as exc:
+                            if exc.status_code != 422:
+                                raise
+                    if items:
+                        return {"success": True, "data": {**items[0], "items": items}}
+                info = entries[0] if entries else None
             if not info:
-                raise HTTPException(status_code=404, detail="Could not extract video from this link.")
+                raise HTTPException(404, "Could not find media at this link.")
+            if info.get("is_live"):
+                raise HTTPException(422, "Wait for the live stream to finish before downloading.")
+            return {"success": True, "data": build_media(info, platform, base_url)}
+    except yt_dlp.utils.DownloadError as exc:
+        message = re.sub(r"ERROR:\s*\[[^\]]+\]\s*", "", str(exc))
+        raise HTTPException(400, message) from exc
 
-            if 'entries' in info and info['entries']:
-                info = info['entries'][0]
-
-            title = info.get('title') or 'Saved Video'
-            author = info.get('uploader') or info.get('channel') or info.get('creator') or 'Creator'
-            thumbnail = info.get('thumbnail') or ''
-            duration = info.get('duration')
-            platform = detect_platform(target_url)
-
-            # Sort and classify formats: Combined (Audio+Video) vs DASH Video-Only vs Audio-Only
-            formats = info.get('formats') or []
-            
-            # Keep all formats that have direct HTTP/HTTPS URLs, excluding image storyboards and HLS manifests
-            valid_formats = [
-                f for f in formats 
-                if f.get('url') 
-                and str(f.get('url', '')).startswith(('http://', 'https://'))
-                and f.get('ext') not in ['mhtml']
-                and 'manifest.googlevideo.com' not in str(f.get('url', ''))
-                and str(f.get('protocol', '')).lower() not in ['m3u8_native', 'm3u8', 'm3u8_native+http']
-                and not (f.get('vcodec') == 'none' and f.get('acodec') == 'none')
-            ]
-
-
-            combined_formats = []
-            video_only_formats = []
-            audio_only_formats = []
-
-            for fmt in valid_formats:
-                vc = fmt.get('vcodec') or ''
-                ac = fmt.get('acodec') or ''
-                ext = (fmt.get('ext') or 'mp4').lower()
-                height = fmt.get('height') or 0
-                width = fmt.get('width') or 0
-                fid = str(fmt.get('format_id') or '').lower()
-                note = str(fmt.get('format_note') or '').lower()
-
-                # On Instagram:
-                # yt-dlp sets acodec='none' when product_media has_audio is False in GraphQL.
-                # However, Instagram's progressive MP4 formats (which are NOT dash streams)
-                # actually contain genuine AAC stereo audio!
-                if platform == 'instagram' and not fid.startswith('dash') and 'dash' not in note:
-                    combined_formats.append(fmt)
-                    continue
-
-                # Audio-only:
-                # 1. vcodec is explicitly 'none' while acodec is not 'none'
-                # 2. Audio container extension (m4a, mp3, etc.) without video resolution
-                # 3. 'audio' in format_id and no height/width
-                is_audio = (vc == 'none' and ac != 'none') or \
-                           (ext in ['m4a', 'mp3', 'aac', 'opus', 'wav', 'ogg'] and height == 0 and width == 0) or \
-                           ('audio' in fid and height == 0 and width == 0)
-
-                # Video-only (DASH stream with no audio track):
-                # In yt-dlp, acodec is explicitly 'none' when stream lacks audio
-                is_video_only = (ac == 'none') and (vc != 'none' or height > 0 or width > 0)
-
-                if is_audio:
-                    audio_only_formats.append(fmt)
-                elif is_video_only:
-                    video_only_formats.append(fmt)
-                else:
-                    # Combined format: Video + Audio included natively (e.g. YouTube format 18/22, Facebook SD/HD)
-                    combined_formats.append(fmt)
-
-
-            download_options = []
-            seen_labels = set()
-            base_url = str(request.base_url).rstrip('/')
-
-            # 1. Best Audio stream (for Audio Only option or DASH muxing)
-            best_audio = None
-            if audio_only_formats:
-                best_audio = sorted(audio_only_formats, key=lambda x: x.get('abr') or 0, reverse=True)[0]
-
-            # 2. Add Pre-Muxed / Progressive (Combined Audio + Video) options FIRST
-            # These are GUARANTEED to have sound natively without any server processing lag
-            sorted_combined = sorted(
-                combined_formats,
-                key=lambda x: (x.get('height') or 720, x.get('tbr') or 0, x.get('filesize') or 0),
-                reverse=True
-            )
-
-            for fmt in sorted_combined:
-                height = fmt.get('height')
-                h_label = f"{height}p" if height else "HD"
-                label = f"{h_label} Video (Audio Included)"
-                if label not in seen_labels:
-                    seen_labels.add(label)
-                    size_str = format_bytes(fmt.get('filesize') or fmt.get('filesize_approx'))
-                    download_options.append({
-                        'label': label,
-                        'quality': h_label,
-                        'format': fmt.get('ext') or 'mp4',
-                        'url': fmt.get('url'),
-                        'sizeEstimate': size_str or 'Original Sound'
-                    })
-
-            # 3. High-Resolution Muxed Options for video-only DASH streams (YouTube 1080p/4K, Facebook 1080p, Instagram 1080p)
-            audio_source = best_audio.get('url') if best_audio else (sorted_combined[0].get('url') if sorted_combined else None)
-
-            if video_only_formats and audio_source:
-                for v_fmt in sorted(video_only_formats, key=lambda x: (x.get('height') or 0, x.get('tbr') or 0), reverse=True):
-                    v_h = v_fmt.get('height')
-                    if not v_h or v_h < 360:
-                        continue
-
-                    
-                    # If this exact resolution is already offered with native audio, don't duplicate
-                    if any(c.get('height') == v_h for c in sorted_combined):
-                        continue
-
-                    res_tag = "4K Ultra HD" if v_h >= 2160 else "2K Quad HD" if v_h >= 1440 else "Full HD" if v_h >= 1080 else "HD" if v_h >= 720 else "SD"
-                    lbl = f"{v_h}p {res_tag} (Audio Included)"
-                    if lbl not in seen_labels:
-                        seen_labels.add(lbl)
-                        mux_filename = f"{platform}_{info.get('id', 'video')}_{v_h}p.mp4"
-                        mux_url = f"{base_url}/mux?video_url={quote(v_fmt['url'])}&audio_url={quote(audio_source)}&filename={quote(mux_filename)}"
-                        download_options.append({
-                            'label': lbl,
-                            'quality': f"{v_h}p",
-                            'format': 'mp4',
-                            'url': mux_url,
-                            'sizeEstimate': format_bytes(v_fmt.get('filesize') or v_fmt.get('filesize_approx')) or 'Master Quality'
-                        })
-
-            # 4. Fallback if no options were generated
-            if not download_options:
-                if sorted_combined:
-                    download_options.append({
-                        'label': 'HD Video (Audio Included)',
-                        'quality': 'HD',
-                        'format': 'mp4',
-                        'url': sorted_combined[0]['url'],
-                        'sizeEstimate': 'Ready'
-                    })
-                elif info.get('url'):
-                    if audio_source:
-                        mux_filename = f"{platform}_{info.get('id', 'video')}_master.mp4"
-                        mux_url = f"{base_url}/mux?video_url={quote(info['url'])}&audio_url={quote(audio_source)}&filename={quote(mux_filename)}"
-                        download_options.append({
-                            'label': 'HD Video (Audio Included)',
-                            'quality': 'HD',
-                            'format': 'mp4',
-                            'url': mux_url,
-                            'sizeEstimate': 'Ready'
-                        })
-                    else:
-                        download_options.append({
-                            'label': 'HD Video (Video Only)',
-                            'quality': 'HD',
-                            'format': 'mp4',
-                            'url': info.get('url'),
-                            'sizeEstimate': format_bytes(info.get('filesize')) or 'Ready'
-                        })
-
-            # 5. Audio Only Option
-            if best_audio:
-                download_options.append({
-                    'label': f"Audio Only ({best_audio.get('ext', 'm4a').upper()})",
-                    'quality': f"{int(best_audio.get('abr') or 128)} kbps",
-                    'format': best_audio.get('ext', 'm4a'),
-                    'url': best_audio.get('url'),
-                    'sizeEstimate': format_bytes(best_audio.get('filesize') or best_audio.get('filesize_approx')) or '~3-5 MB'
-                })
-            elif sorted_combined:
-                download_options.append({
-                    'label': "Audio Track (Original Sound)",
-                    'quality': "Original AAC",
-                    'format': "mp4",
-                    'url': sorted_combined[0]['url'],
-                    'sizeEstimate': 'Audio Track'
-                })
-
-            # Sort video options highest resolution first (4K, 2K, 1080p, 720p, etc.), keeping Audio Only at the bottom
-            def option_sort_key(opt):
-                if 'Audio Only' in opt['label'] or 'Audio Track' in opt['label']:
-                    return -1
-                m = re.search(r'(\d+)p', opt.get('quality', ''))
-                if m:
-                    return int(m.group(1))
-                if 'HD' in opt.get('quality', ''):
-                    return 720
-                return 360
-
-            download_options.sort(key=option_sort_key, reverse=True)
-
-            # Determine best preview video URL (GUARANTEED to have sound!)
-            best_preview_url = None
-            if sorted_combined:
-                best_preview_url = sorted_combined[0].get('url')
-            elif download_options:
-                best_preview_url = download_options[0]['url']
-            else:
-                best_preview_url = info.get('url')
-
-            return {
-                "success": True,
-                "data": {
-                    "id": str(info.get('id') or 'media'),
-                    "title": title,
-                    "author": author,
-                    "thumbnail": thumbnail,
-                    "duration": duration,
-                    "platform": platform,
-                    "videoUrl": best_preview_url,
-                    "downloadOptions": download_options
-                }
-            }
-
-    except Exception as e:
-        error_msg = str(e)
-        clean_msg = re.sub(r'ERROR:\s*\[[^\]]+\]\s*', '', error_msg)
-        raise HTTPException(status_code=400, detail=clean_msg)
 
 if __name__ == "__main__":
     import uvicorn

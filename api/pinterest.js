@@ -110,18 +110,16 @@ export async function getPinterestMedia(url) {
       videoUrl: videoUrl,
       downloadOptions: [
         {
-          label: 'HD Video (MP4)',
-          quality: '720p / Original',
+          label: 'Video',
+          quality: 'Original',
           format: 'mp4',
-          url: videoUrl,
-          sizeEstimate: '~8-25 MB'
+          url: videoUrl
         },
         {
           label: 'Pin Image (JPG)',
           quality: 'Original High-Res',
           format: 'jpg',
-          url: thumbnailUrl,
-          sizeEstimate: '~800 KB'
+          url: thumbnailUrl
         }
       ]
     };
@@ -140,10 +138,9 @@ export async function getPinterestMedia(url) {
       downloadOptions: [
         {
           label: 'High-Res Pin Image',
-          quality: 'Original Quality (JPG)',
+          quality: 'Photo',
           format: 'jpg',
-          url: thumbnailUrl,
-          sizeEstimate: 'High Resolution'
+          url: thumbnailUrl
         }
       ]
     };

@@ -1,54 +1,108 @@
 /**
- * SaveManager Unified Dispatcher API
+ * ClipHarbor Unified Dispatcher API
  * Automatically detects platform (Instagram, Facebook, Pinterest, YouTube)
  * and resolves video download metadata and streams.
  */
 
-import { getInstagramMedia } from './instagram.js';
+import { getInstagramMedia, instagramLink, extractViaMobileApi } from './instagram.js';
 import { getFacebookMedia } from './facebook.js';
 import { getPinterestMedia } from './pinterest.js';
 import { getYouTubeMedia } from './youtube.js';
 import { fetchFromRapidApi } from './rapidapi.js';
 
-// Auto-detect platform from URL string
 export function detectPlatform(url) {
   if (!url) return null;
-  const clean = url.trim().toLowerCase();
-
-  if (clean.includes('instagram.com')) {
-    return 'instagram';
+  let host;
+  try {
+    const value = url.trim();
+    host = new URL(/^https?:\/\//i.test(value) ? value : 'https://' + value).hostname.replace(/\.$/, '');
+  } catch {
+    return null;
   }
-  if (clean.includes('facebook.com') || clean.includes('fb.watch') || clean.includes('fb.com')) {
-    return 'facebook';
-  }
-  if (clean.includes('pinterest.com') || clean.includes('pin.it') || clean.includes('pinterest.')) {
-    return 'pinterest';
-  }
-  if (clean.includes('youtube.com') || clean.includes('youtu.be')) {
-    return 'youtube';
-  }
-  if (clean.includes('tiktok.com')) {
-    return 'tiktok';
-  }
-  if (clean.includes('twitter.com') || clean.includes('x.com')) {
-    return 'twitter';
-  }
+  const matches = (...domains) => domains.some(domain => host === domain || host.endsWith('.' + domain));
+  if (matches('instagram.com')) return 'instagram';
+  if (matches('facebook.com', 'fb.watch', 'fb.com')) return 'facebook';
+  if (matches('pin.it') || /(^|\.)pinterest\.(?:com|(?:com?\.)?[a-z]{2})$/.test(host)) return 'pinterest';
+  if (matches('youtube.com', 'youtu.be')) return 'youtube';
+  if (matches('tiktok.com')) return 'tiktok';
+  if (matches('twitter.com', 'x.com')) return 'twitter';
   return null;
 }
 
+const backendUrl = (process.env.YTDLP_BACKEND_URL || 'https://savemanager-api.onrender.com').replace(/\/+$/, '');
+
+function classify(opt) {
+  if (opt.type) return opt.type;
+  if (/^(audio only|audio track|original audio|mp3 audio)/i.test(opt.label) ||
+      /^(m4a|aac|mp3|ogg|opus|wav|flac|weba)$/i.test(opt.format)) return 'audio';
+  return /^(jpe?g|webp|png|gif)$/i.test(opt.format) ? 'image' : 'video';
+}
+
+export function prepareDownloads(media, platform) {
+  if (media.items?.length) {
+    media.items = media.items.map(item => prepareDownloads(item, platform));
+  }
+  const options = (media.downloadOptions || [])
+    .filter(o => /^https?:\/\//i.test(o?.url))
+    .map(o => ({ ...o, type: classify(o) }));
+  const videos = options.filter(o => o.type === 'video');
+  const valid = options.filter(o => {
+    if (o.type === 'audio') return !videos.some(v => v.url === o.url);
+    return platform !== 'youtube' || o.type !== 'video' || (o.hasAudio !== false && !/video only/i.test(o.label));
+  });
+
+  // Native scrapers and older servers can return just a progressive video.
+  const source = videos.find(v => v.hasAudio !== false && !/video only/i.test(v.label)
+    && !v.url.includes('/mux?') && /(^|\.)(googlevideo\.com|cdninstagram\.com|fbcdn\.net|pinimg\.com|twimg\.com|tiktokcdn(?:-us)?\.com|tiktokv\.com|byteoversea\.com|muscdn\.com)$/i.test(new URL(v.url).hostname));
+  if (source && !valid.some(o => o.type === 'audio')) {
+    const params = new URLSearchParams({ url: source.url, filename: platform + '_' + (media.id || 'media') + '_audio.mp3' });
+    valid.push({ type: 'audio', label: 'Audio Only', format: 'mp3', url: backendUrl + '/audio?' + params });
+  }
+
+  media.downloadOptions = valid.map((opt, idx) => {
+    const audio = opt.type === 'audio';
+    const format = opt.format || (audio ? 'audio' : opt.type === 'image' ? 'jpg' : 'mp4');
+    const filename = [platform, media.id || 'media', audio ? 'audio' : opt.quality || idx].join('_')
+      .replace(/[^a-zA-Z0-9_.-]/g, '_') + '.' + format;
+    let url = new URL(opt.url);
+    // Native, legacy and third-party video results must also pass the required audio map.
+    if (platform === 'youtube' && opt.type === 'video') {
+      if (url.pathname !== '/mux' || url.hostname !== new URL(backendUrl).hostname) {
+        if (!/(^|\.)googlevideo\.com$/i.test(url.hostname)) return null;
+        url = new URL(backendUrl + '/mux');
+        url.searchParams.set('video_url', opt.url);
+        url.searchParams.set('filename', filename.replace(/\.[^.]+$/, '.mp4'));
+      }
+      url = new URL(backendUrl + '/mux' + url.search);
+      url.searchParams.set('require_audio', '1');
+      const quality = opt.quality || 'Original';
+      return { ...opt, format: 'mp4', hasAudio: true, label: quality + ' Video with sound',
+        filename: filename.replace(/\.[^.]+$/, '.mp4'), sizeEstimate: null, url: url.href, proxyUrl: url.href };
+    }
+    const processed = /^\/(audio|mux)$/.test(url.pathname) && url.hostname === new URL(backendUrl).hostname;
+    // Use the configured external scheme, including behind a TLS-terminating proxy.
+    const proxyUrl = processed ? backendUrl + url.pathname + url.search
+      : '/api/proxy?' + new URLSearchParams({ url: opt.url, filename });
+    return { ...opt, format, label: audio ? 'Audio Only' : opt.label, filename, proxyUrl };
+  }).filter(Boolean);
+  if (!media.downloadOptions.some(o => o.type === 'video')) media.videoUrl = null;
+  if (platform === 'youtube' && !media.downloadOptions.some(o => o.type !== 'image')) {
+    throw new Error('No YouTube video with sound was available for this link.');
+  }
+  return media;
+}
+
 async function fetchFromYtDlpBackend(url) {
-  const backendUrl = process.env.YTDLP_BACKEND_URL || 'https://savemanager-api.onrender.com';
-  if (!backendUrl) return { data: null, error: null };
   try {
-    const cleanBase = backendUrl.replace(/\/+$/, '');
-    const res = await fetch(`${cleanBase}/extract?url=${encodeURIComponent(url)}`, {
-      headers: { 'Accept': 'application/json' }
+    const res = await fetch(`${backendUrl}/extract?url=${encodeURIComponent(url)}`, {
+      headers: { 'Accept': 'application/json' },
+      signal: AbortSignal.timeout(45000)
     });
     const json = await res.json().catch(() => null);
-    if (res.ok && json && json.success && json.data) {
+    if (res.ok && json && json.success && json.data?.downloadOptions?.length) {
       return { data: json.data, error: null };
     }
-    if (json && json.detail) {
+    if (typeof json?.detail === 'string') {
       let detailMsg = json.detail;
       if (detailMsg.includes("isn't available to everyone") || detailMsg.includes("certain audiences")) {
         detailMsg = "This Instagram Reel has audience or age restrictions set by the creator, and cannot be downloaded without logging into Instagram.";
@@ -111,22 +165,24 @@ export default async function handler(req, res) {
     requestedPlatform = req.query?.platform || '';
   }
 
-  if (!url) {
+  if (typeof url !== 'string' || !url.trim()) {
     return sendJson(400, {
       success: false,
-      error: 'Please enter a video URL to download'
+      error: 'Paste a link to a post, Story or video.'
     });
   }
 
-  // Detect platform
-  const platform = requestedPlatform && requestedPlatform !== 'auto' 
-    ? requestedPlatform 
-    : detectPlatform(url);
+  url = url.trim();
+  if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+  const platform = detectPlatform(url);
+  if (platform && requestedPlatform && requestedPlatform !== 'auto' && platform !== requestedPlatform) {
+    return sendJson(400, { success: false, error: 'Choose Auto or paste a link from the selected platform.' });
+  }
 
   if (!platform) {
     return sendJson(400, {
       success: false,
-      error: 'Unsupported link. SaveManager currently supports Instagram, TikTok, YouTube, Facebook, Pinterest, and Twitter / X.'
+      error: 'Unsupported link. ClipHarbor currently supports Instagram, TikTok, YouTube, Facebook, Pinterest, and Twitter / X.'
     });
   }
 
@@ -134,11 +190,20 @@ export default async function handler(req, res) {
     let mediaData = null;
     let nativeError = null;
 
-    // 1. Check yt-dlp micro-backend first (renders Instagram 1080p, YouTube muxed audio, TikTok without watermark, etc.)
-    const ytdlpResult = await fetchFromYtDlpBackend(url);
+    // Try the full Instagram post first to preserve mixed carousel order.
+    const ig = platform === 'instagram' ? instagramLink(url) : null;
+    if (platform === 'instagram' && /\/stories\//i.test(url) && !ig) {
+      return sendJson(400, { success: false, error: 'Copy the link to a single Story, including its numeric ID.' });
+    }
+    const preferPost = ig?.kind === 'post' || ig?.kind === 'story';
+    if (preferPost) mediaData = await extractViaMobileApi(ig);
+    const ytdlpResult = mediaData ? null : await fetchFromYtDlpBackend(url);
     if (ytdlpResult && ytdlpResult.data) {
       mediaData = ytdlpResult.data;
     } else if (ytdlpResult && ytdlpResult.error) {
+      if (ig?.kind === 'story') {
+        return sendJson(422, { success: false, error: 'This Story may have expired or require sign-in. Try a current public Story link.' });
+      }
       nativeError = new Error(ytdlpResult.error);
       if (ytdlpResult.error.includes('restriction') || ytdlpResult.error.includes('Private')) {
         throw nativeError;
@@ -150,7 +215,7 @@ export default async function handler(req, res) {
       try {
         switch (platform) {
           case 'instagram':
-            mediaData = await getInstagramMedia(url);
+            mediaData = await getInstagramMedia(url, preferPost);
             break;
           case 'facebook':
             mediaData = await getFacebookMedia(url);
@@ -172,28 +237,15 @@ export default async function handler(req, res) {
 
     // 3. If native failed or returned no streams, attempt RapidAPI fallback
     if (!mediaData || !mediaData.downloadOptions || mediaData.downloadOptions.length === 0) {
+      if (ig?.kind === 'story') throw nativeError;
       const fallbackData = await fetchFromRapidApi(url, platform);
       if (fallbackData && fallbackData.downloadOptions && fallbackData.downloadOptions.length > 0) {
         mediaData = fallbackData;
       }
     }
 
-    if (!mediaData) {
-      throw nativeError || new Error('Unable to extract media from this URL. Please verify the link is public.');
-    }
-
-    // Attach proxy download URLs to download options
-    if (mediaData.downloadOptions && Array.isArray(mediaData.downloadOptions)) {
-      mediaData.downloadOptions = mediaData.downloadOptions.map((opt, idx) => {
-        const safeExt = opt.format || (opt.label && opt.label.includes('Audio') ? 'mp3' : opt.label && opt.label.includes('Image') ? 'jpg' : 'mp4');
-        const filename = `${platform}_${mediaData.id || 'media'}_${opt.quality || idx}.${safeExt}`.replace(/\s+/g, '_');
-        const isMux = opt.url && opt.url.includes('/mux?');
-        return {
-          ...opt,
-          proxyUrl: isMux ? opt.url : `/api/proxy?url=${encodeURIComponent(opt.url)}&filename=${encodeURIComponent(filename)}`
-        };
-      });
-
+    if (!mediaData || !prepareDownloads(mediaData, platform).downloadOptions.length) {
+      throw nativeError || new Error('No downloadable media found. Check that the link is public.');
     }
 
     return sendJson(200, {

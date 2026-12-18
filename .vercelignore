@@ -4,3 +4,14 @@ backend/
 .git
 .github
 *.log
+test/
+logo.jpg
+logo-dark.png
+logo-light.png
+logo-192.png
+logo-512.png
+/icon-192.png
+/icon-512.png
+/icon-maskable-192.png
+/icon-maskable-512.png
+apple-touch-icon.png

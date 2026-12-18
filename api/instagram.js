@@ -3,17 +3,51 @@
  * Extracts authentic video streams from public Instagram Reels & Posts
  */
 
-// Helper to extract Instagram shortcode from URL
-function extractShortcode(url) {
+export function instagramLink(url) {
   try {
     const parsed = new URL(url);
-    const pathname = parsed.pathname;
-    const match = pathname.match(/(?:reel|reels|p|share\/reel)\/([A-Za-z0-9_-]+)/i);
-    return match ? match[1] : null;
-  } catch (err) {
-    const match = url.match(/(?:reel|reels|p|share\/reel)\/([A-Za-z0-9_-]+)/i);
-    return match ? match[1] : null;
-  }
+    if (!/(^|\.)instagram\.com$/i.test(parsed.hostname) || !/^https?:$/.test(parsed.protocol)) return null;
+    const story = parsed.pathname.match(/^\/stories\/(?!highlights\/)([\w.]+)\/(\d+)\/?$/i);
+    if (story) return { kind: 'story', id: story[2], username: story[1] };
+    const post = parsed.pathname.match(/^\/(?:[\w.]+\/)?(p|reels?|tv)\/([\w-]+)\/?$/i);
+    if (post) return { kind: post[1] === 'p' ? 'post' : 'reel', id: post[2] };
+  } catch {}
+  return null;
+}
+
+function photoOption(url, quality = 'Original') {
+  const format = url.split('?')[0].match(/\.(png|webp|jpeg|jpg|avif)$/i)?.[1]?.toLowerCase() || 'jpg';
+  return { type: 'image', label: 'Photo', format, quality, url: cleanCdnUrl(url) };
+}
+
+export function instagramItems(item, link) {
+  if (!item || item.user?.is_private || item.audience === 'besties') return null;
+  if (link.kind === 'story' && ((item.user?.username && item.user.username.toLowerCase() !== link.username.toLowerCase())
+      || (item.expiring_at && item.expiring_at * 1000 < Date.now()))) return null;
+  const author = item.user?.username || link.username || 'Instagram';
+  const title = item.caption?.text?.slice(0, 160) || (link.kind === 'story' ? 'Instagram Story' : 'Instagram post');
+  const entries = item.carousel_media?.length ? item.carousel_media : [item];
+  const items = entries.flatMap((entry, idx) => {
+    const photo = [...(entry.image_versions2?.candidates || [])].filter(i => i.url)
+      .sort((a, b) => b.width - a.width)[0];
+    const videos = (entry.video_versions || []).filter(v => v.url);
+    if (!videos.length && (!photo || entry.media_type === 2)) return [];
+    const downloadOptions = videos.map(v => ({
+      type: 'video', label: v.height ? v.height + 'p Video' : 'Video',
+      quality: v.height ? v.height + 'p' : 'Original', format: 'mp4',
+      hasAudio: entry.has_audio, url: cleanCdnUrl(v.url)
+    }));
+    if (!videos.length) {
+      downloadOptions.push(photoOption(photo.url, photo.width && photo.height ? photo.width + ' × ' + photo.height : 'Original'));
+    }
+    return [{
+      platform: 'instagram', id: entries.length > 1 ? link.id + '_' + (idx + 1) : link.id,
+      title, author, thumbnail: cleanCdnUrl(photo?.url), videoUrl: cleanCdnUrl(videos[0]?.url),
+      duration: entry.video_duration, downloadOptions
+    }];
+  });
+  if (!items.length) return null;
+  return items.length === 1 ? items[0] : { ...items[0], id: link.id, items };
 }
 
 function cleanCdnUrl(rawUrl) {
@@ -25,7 +59,7 @@ function cleanCdnUrl(rawUrl) {
 }
 
 // Strategy 1: Instagram Embed Page Parser
-async function extractViaEmbed(shortcode) {
+async function extractViaEmbed(shortcode, allowPhoto) {
   const userAgents = [
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
     'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1'
@@ -96,6 +130,10 @@ async function extractViaEmbed(shortcode) {
         caption = captionMatch[1].replace(/<[^>]+>/g, '').trim().substring(0, 160);
       }
 
+      if (allowPhoto && !videoUrl && thumbnailUrl) {
+        return { id: shortcode, platform: 'instagram', title: 'Instagram post', author,
+          thumbnail: thumbnailUrl, videoUrl: null, downloadOptions: [photoOption(thumbnailUrl)] };
+      }
       if (videoUrl) {
         return {
           platform: 'instagram',
@@ -106,25 +144,16 @@ async function extractViaEmbed(shortcode) {
           videoUrl: videoUrl,
           downloadOptions: [
             {
-              label: 'HD Video (MP4)',
-              quality: '1080p HD',
+              label: 'Video',
+              quality: 'Original',
               format: 'mp4',
-              url: videoUrl,
-              sizeEstimate: '~15-30 MB'
-            },
-            {
-              label: 'Audio Track (MP3)',
-              quality: '320 kbps Audio',
-              format: 'mp3',
-              url: videoUrl,
-              sizeEstimate: '~2-4 MB'
+              url: videoUrl
             },
             ...(thumbnailUrl ? [{
               label: 'Cover Image (JPG)',
               quality: 'High Definition',
               format: 'jpg',
-              url: thumbnailUrl,
-              sizeEstimate: '~500 KB'
+              url: thumbnailUrl
             }] : [])
           ]
         };
@@ -138,9 +167,9 @@ async function extractViaEmbed(shortcode) {
 }
 
 // Strategy 2: Instagram Public Page og:video scraper
-async function extractViaPublicPage(shortcode) {
+async function extractViaPublicPage(shortcode, allowPhoto) {
   try {
-    const pageUrl = `https://www.instagram.com/reel/${shortcode}/`;
+    const pageUrl = 'https://www.instagram.com/' + (allowPhoto ? 'p/' : 'reel/') + shortcode + '/';
     const res = await fetch(pageUrl, {
       headers: {
         'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
@@ -156,6 +185,11 @@ async function extractViaPublicPage(shortcode) {
     const ogImage = html.match(/<meta property=["']og:image["'] content=["']([^"']+)["']/i);
     const ogTitle = html.match(/<meta property=["']og:title["'] content=["']([^"']+)["']/i);
 
+    if (allowPhoto && !ogVideo && ogImage && /og:type["'] content=["'](?:instapp:photo|article)/i.test(html)) {
+      const thumbnail = cleanCdnUrl(ogImage[1]);
+      return { id: shortcode, platform: 'instagram', title: ogTitle?.[1] || 'Instagram post',
+        author: 'Instagram', thumbnail, videoUrl: null, downloadOptions: [photoOption(thumbnail)] };
+    }
     if (ogVideo && ogVideo[1]) {
       const videoUrl = cleanCdnUrl(ogVideo[1]);
       const thumbUrl = ogImage ? cleanCdnUrl(ogImage[1]) : null;
@@ -168,25 +202,16 @@ async function extractViaPublicPage(shortcode) {
         videoUrl: videoUrl,
         downloadOptions: [
           {
-            label: 'HD Video (MP4)',
-            quality: '1080p HD',
+            label: 'Video',
+            quality: 'Original',
             format: 'mp4',
-            url: videoUrl,
-            sizeEstimate: '~15-30 MB'
-          },
-          {
-            label: 'Audio Track (MP3)',
-            quality: '320 kbps Audio',
-            format: 'mp3',
-            url: videoUrl,
-            sizeEstimate: '~2-4 MB'
+            url: videoUrl
           },
           ...(thumbUrl ? [{
             label: 'Cover Image (JPG)',
             quality: 'High Definition',
             format: 'jpg',
-            url: thumbUrl,
-            sizeEstimate: '~500 KB'
+            url: thumbUrl
           }] : [])
         ]
       };
@@ -210,8 +235,8 @@ function shortcodeToMediaId(shortcode) {
 }
 
 // Strategy 3: Instagram Mobile / Internal API
-async function extractViaMobileApi(shortcode) {
-  const mediaId = shortcodeToMediaId(shortcode);
+export async function extractViaMobileApi(link) {
+  const mediaId = link.kind === 'story' ? link.id : shortcodeToMediaId(link.id);
   if (!mediaId) return null;
 
   const endpoints = [
@@ -219,7 +244,7 @@ async function extractViaMobileApi(shortcode) {
     `https://www.instagram.com/api/v1/media/${mediaId}/info/`
   ];
 
-  const cookie = process.env.INSTAGRAM_COOKIE || '';
+  const cookie = process.env.INSTAGRAM_COOKIE || process.env.INSTAGRAM_SESSIONID || '';
 
   for (const ep of endpoints) {
     try {
@@ -234,42 +259,19 @@ async function extractViaMobileApi(shortcode) {
         'Sec-Fetch-Mode': 'cors',
         'Sec-Fetch-Dest': 'empty'
       };
-      if (cookie) {
+      if (cookie && !/[\r\n]/.test(cookie) && !cookie.startsWith('[')) {
         headers['Cookie'] = cookie.includes('sessionid=') ? cookie : `sessionid=${cookie};`;
       }
 
-      const res = await fetch(ep, { headers });
+      const res = await fetch(ep, { headers, signal: AbortSignal.timeout(5000) });
       if (!res.ok) continue;
 
       const data = await res.json();
       const item = data?.items?.[0];
       if (!item) continue;
 
-      const videoVersions = item.video_versions || [];
-      if (videoVersions.length === 0) continue;
-
-      const bestVideo = videoVersions[0];
-      const caption = item.caption?.text?.replace(/#\S+/g, '')?.trim()?.slice(0, 100) || 'Instagram Reel';
-      const author = item.user?.username || item.user?.full_name || 'Instagram Creator';
-      const thumbnail = item.image_versions2?.candidates?.[0]?.url || '';
-
-      const downloadOptions = videoVersions.map((vv) => ({
-        label: `${vv.height}p HD Video (Audio Included)`,
-        quality: `${vv.height}p`,
-        format: 'mp4',
-        url: cleanCdnUrl(vv.url),
-        sizeEstimate: `${vv.width}x${vv.height}`
-      }));
-
-      return {
-        platform: 'instagram',
-        id: shortcode,
-        title: caption,
-        author: author,
-        thumbnail: thumbnail,
-        videoUrl: cleanCdnUrl(bestVideo.url),
-        downloadOptions: downloadOptions
-      };
+      const result = instagramItems(item, link);
+      if (result) return result;
     } catch (e) {
       // ignore and try next strategy
     }
@@ -277,35 +279,24 @@ async function extractViaMobileApi(shortcode) {
   return null;
 }
 
-export async function getInstagramMedia(url) {
-  const shortcode = extractShortcode(url);
-  if (!shortcode) {
-    throw new Error('Invalid Instagram URL. Please provide a valid Reel or Post link (e.g., instagram.com/reel/...).');
+export async function getInstagramMedia(url, skipMobile = false) {
+  const link = instagramLink(url);
+  if (!link) throw new Error('Paste a direct link to an Instagram post, Reel or Story.');
+  if (!skipMobile) {
+    const result = await extractViaMobileApi(link);
+    if (result) return result;
   }
-
-  // 1. Try Mobile API with session support
-  const mobileResult = await extractViaMobileApi(shortcode);
-  if (mobileResult && mobileResult.videoUrl) {
-    return mobileResult;
+  if (link.kind === 'story') {
+    throw new Error('This Story may have expired or require sign-in. Try a current public Story link.');
   }
-
-  // 2. Try Embed extraction
-  const embedResult = await extractViaEmbed(shortcode);
-  if (embedResult && embedResult.videoUrl) {
-    return embedResult;
-  }
-
-  // 3. Try Public Page scraper
-  const pageResult = await extractViaPublicPage(shortcode);
-  if (pageResult && pageResult.videoUrl) {
-    return pageResult;
-  }
-
-  throw new Error('Could not extract video from this Instagram Reel. Please ensure the account is Public (not Private) and the Reel is viewable without login.');
+  const post = link.kind === 'post';
+  const result = await extractViaEmbed(link.id, post) || await extractViaPublicPage(link.id, post);
+  if (result) return result;
+  throw new Error('Instagram could not provide media for this link. Check that the post is public.');
 }
 
 export default async function handler(req, res) {
-  const { url } = req.query || req.body || {};
+  const url = req.query?.url || req.body?.url;
   if (!url) {
     return res.status(400).json({ error: 'URL parameter is required' });
   }

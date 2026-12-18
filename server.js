@@ -1,5 +1,5 @@
 /**
- * SaveManager - Local Development Server
+ * ClipHarbor - Local Development Server
  * Runs the local server on http://localhost:3000
  * 
  * NOTE FOR PRODUCTION (Vercel):

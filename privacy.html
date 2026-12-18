@@ -3,69 +3,41 @@
 
 <head>
   <meta charset="UTF-8">
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('clipharbor_theme') || localStorage.getItem('savemanager_theme') || 'dark'; } catch {}</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Privacy Policy & Cookie Disclosure | AllInOne Video Downloader</title>
-  <meta name="description"
-    content="Comprehensive Privacy Policy, Google AdSense compliance, Cookie Disclosures, GDPR and CCPA rights, and data minimization declarations for AllInOne Video Downloader.">
+  <title>Privacy and browser storage | ClipHarbor</title>
+  <meta name="description" content="What happens when you paste a link, save a file or open your history.">
   <link rel="canonical" href="https://reel.savemanager.site/privacy">
-  <meta name="robots" content="index, follow">
-
-  <meta property="og:title" content="Privacy Policy & Cookie Disclosure | AllInOne Video Downloader">
-  <meta property="og:description"
-    content="Learn how AllInOne Video Downloader safeguards your data, complies with GDPR and CCPA, and handles cookies and advertising.">
+  <meta property="og:title" content="Privacy and browser storage | ClipHarbor">
+  <meta property="og:description" content="What happens when you paste a link, save a file or open your history.">
   <meta property="og:url" content="https://reel.savemanager.site/privacy">
   <meta property="og:type" content="website">
-
-  <link rel="icon" type="image/jpeg" href="logo.jpg">
-  <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="style.css">
-
-  <!-- Adsterra Monetization Engine -->
-  <!-- Popunder (Unit 31438830) -->
-  <script src="https://ironcomparable.com/4c/e0/23/4ce02395b8f181b80855aa54d48901fb.js"></script>
-  <!-- Social Bar (Unit 31438831) -->
-  <script src="https://pl31539330.profitableratecpmnetwork.com/91/48/97/914897037f33e47baf45b063103afa59.js"></script>
+  <meta property="og:image" content="https://reel.savemanager.site/assets/icon-512.png">
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" href="/assets/icon-32.png" type="image/png" sizes="32x32">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/touch-icon.png">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="/style.css">
 </head>
 
 <body>
-  <div class="mesh-glow"></div>
 
   <!-- Header -->
   <header class="app-header">
     <div class="header-inner container">
-      <a href="/" class="brand" id="logoLink">
-        <img src="/logo-dark.png" alt="AllInOne Video Downloader Logo" class="brand-logo-img logo-dark-theme">
-        <img src="/logo-light.png" alt="AllInOne Video Downloader Logo" class="brand-logo-img logo-light-theme">
-        <div class="brand-text">
-          <span>AllInOne</span>
-          <span class="brand-sub">Downloader</span>
-        </div>
-      </a>
-
-      <nav class="nav-cluster">
+      <a href="/" class="brand" id="logoLink"><img class="symbol" src="/favicon.svg" width="34" height="34" alt="">ClipHarbor</a>
+      <nav class="nav-cluster" aria-label="Main">
         <a href="/" class="nav-link">Downloader</a>
-        <a href="/blog" class="nav-link">Guides & Blog</a>
+        <a href="/blog" class="nav-link">Blog</a>
         <a href="/about" class="nav-link">About</a>
         <a href="/contact" class="nav-link">Contact</a>
       </nav>
-
       <div class="action-cluster">
-        <button type="button" class="theme-icon-btn" id="themeToggleBtn" title="Toggle Light/Dark Theme"
-          aria-label="Toggle Theme">
-          <svg class="theme-icon moon-icon" width="20" height="20" viewBox="0 0 24 24" fill="none"
-            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-          </svg>
-        </button>
 
-        <button type="button" class="tactile-btn header-btn" id="historyToggleBtn" title="Open Media Vault"
-          aria-label="Media Vault">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10"></circle>
-            <polyline points="12 6 12 12 16 14"></polyline>
-          </svg>
-          <span class="btn-label-text">Vault</span>
-          <span class="history-pill" id="historyCount">0</span>
+        <button type="button" class="theme-icon-btn" id="themeToggleBtn" aria-label="Switch theme"><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#sun_max_fill"/></svg><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#moon_fill"/></svg></button>
+        <button type="button" class="tactile-btn header-btn" id="historyToggleBtn" aria-label="Media history">
+          <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#gobackward"/></svg><span class="btn-label-text">History</span><span class="history-pill" id="historyCount">0</span>
         </button>
       </div>
     </div>
@@ -73,226 +45,45 @@
 
   <main class="content-page container">
     <div class="content-hero">
-      <div class="content-hero-badge">Data Privacy & Security</div>
-      <h1 class="content-hero-title">Privacy Policy & Cookie Disclosure</h1>
-      <p class="content-hero-desc">
-        Effective Date: September 27, 2026. Your privacy and trust are paramount to SaveManager.
-      </p>
+      <div class="content-hero-badge">Privacy</div>
+      <h1 class="content-hero-title">Privacy and browser storage</h1>
+      <p class="content-hero-desc">What happens when you paste a link, save a file or open your history.</p>
     </div>
-
     <div class="legal-layout">
-      <nav class="breadcrumb-nav" aria-label="Breadcrumb">
-        <a href="/">Home</a>
-        <span class="breadcrumb-separator">/</span>
-        <a href="/privacy" aria-current="page">Privacy Policy</a>
-      </nav>
-
       <article class="prose-card">
-        <h2>1. Introduction & Overview</h2>
-        <p>
-          SaveManager ("we", "our", or "us"), available at <a
-            href="https://reel.savemanager.site/">https://reel.savemanager.site/</a>, provides browser-based media analysis and
-          manifest extraction tools for creators, researchers, and digital archivists. This Privacy Policy details the
-          collection, use, and disclosure of personal information when you use our website, along with our compliance
-          with international data protection regulations, including the <strong>General Data Protection Regulation
-            (GDPR)</strong>, the <strong>California Consumer Privacy Act (CCPA/CPRA)</strong>, and <strong>Google AdSense
-            Partner Policies</strong>.
-        </p>
-
-        <h2>2. Data Minimization & Zero Media Storage</h2>
-        <p>
-          We operate under a strict principle of data minimization:
-        </p>
-        <ul>
-          <li><strong>No User Accounts:</strong> You do not need to register an account, log in, or provide personal
-            identifying information (such as your name or credit card) to use SaveManager.</li>
-          <li><strong>Zero Video Caching:</strong> We do not store, copy, index, or archive any videos, reels, photos,
-            or audio files processed through our platform. All data is parsed in real time and delivered directly to
-            your client browser.</li>
-          <li><strong>Local Browser History:</strong> The "Media Vault" feature stores download history solely within
-            your device's browser using HTML5 <code>localStorage</code>. This data never touches or leaves our servers,
-            and you can clear it anytime by clicking "Clear All Vault" in the UI.</li>
-        </ul>
-
-        <h2>3. Log Files & Automated Information Collection</h2>
-        <p>
-          Like most standard web servers, SaveManager utilizes log files to monitor operational performance, mitigate
-          DDoS attacks, and maintain service security. The information inside log files includes:
-        </p>
-        <ul>
-          <li>Internet Protocol (IP) addresses (anonymized in analytical reporting)</li>
-          <li>Browser type, language, and operating system</li>
-          <li>Internet Service Provider (ISP) and network routing metrics</li>
-          <li>Date and time stamps of incoming requests</li>
-          <li>Referring and exit pages to measure traffic flow</li>
-        </ul>
-        <p>
-          This data is not linked to any personally identifiable information and is automatically purged on a rolling 30-day schedule.
-        </p>
-
-        <h2>4. Cookies, Web Beacons & Third-Party Advertising</h2>
-        <p>
-          Cookies are small text files placed on your device to ensure basic site functionality (such as remembering your
-          Dark or Light theme preference).
-        </p>
-
-        <h3>Google AdSense & DoubleClick DART Cookies</h3>
-        <p>
-          We partner with third-party advertising vendors, including Google, to display advertisements on our website.
-          Please note the following critical terms regarding third-party ad serving:
-        </p>
-        <ul>
-          <li>Google, as a third-party vendor, uses cookies to serve ads on <code>reel.savemanager.site</code>.</li>
-          <li>Google’s use of the <strong>DART cookie</strong> enables it and its partners to serve ads to users based
-            on their visit to our site and other sites across the internet.</li>
-          <li>Users may opt out of personalized advertising by visiting <a href="https://www.google.com/settings/ads"
-              target="_blank" rel="noopener">Google Ads Settings</a>.</li>
-          <li>Alternatively, you may opt out of third-party vendor cookies for personalized advertising by visiting <a
-              href="https://www.aboutads.info/choices/" target="_blank" rel="noopener">www.aboutads.info</a> or the <a
-              href="https://www.youronlinechoices.eu/" target="_blank" rel="noopener">European Interactive Digital
-              Advertising Alliance</a>.</li>
-        </ul>
-
-        <div class="prose-callout">
-          <strong>Cookie Consent:</strong> When you access SaveManager, you can manage your cookie preferences at any
-          time through your browser settings. Blocking non-essential analytical or advertising cookies will not impair
-          your ability to extract and download media manifests.
-        </div>
-
-        <h2>5. Your Rights Under GDPR (EU / EEA Residents)</h2>
-        <p>
-          If you are an individual located within the European Economic Area (EEA), you possess statutory rights under
-          Articles 15 through 22 of the General Data Protection Regulation:
-        </p>
-        <ul>
-          <li><strong>The Right to Access:</strong> You have the right to request copies of your personal data held by
-            us.</li>
-          <li><strong>The Right to Rectification:</strong> You may request that we correct any information you believe
-            is inaccurate or incomplete.</li>
-          <li><strong>The Right to Erasure ("Right to be Forgotten"):</strong> You may request deletion of any personal
-            data associated with your IP address where no legal retention requirement exists.</li>
-          <li><strong>The Right to Object or Restrict Processing:</strong> You have the right to object to the
-            processing of your personal data under specific conditions.</li>
-          <li><strong>The Right to Data Portability:</strong> You may request that we transfer collected data to another
-            organization or directly to you in a machine-readable format.</li>
-        </ul>
-        <p>
-          To exercise any of these statutory rights, please email us directly at <a
-            href="mailto:privacy@savemanager.site">privacy@savemanager.site</a>. We respond within 30 calendar days.
-        </p>
-
-        <h2>6. California Consumer Privacy Act (CCPA / CPRA)</h2>
-        <p>
-          Under the California Consumer Privacy Act (CCPA) and the California Privacy Rights Act (CPRA), California
-          residents have the right to:
-        </p>
-        <ul>
-          <li>Know the categories and specific pieces of personal information collected about them over the past 12
-            months.</li>
-          <li>Request deletion of personal information collected from them.</li>
-          <li><strong>Do Not Sell or Share My Personal Information:</strong> SaveManager does not sell, rent, or trade
-            any consumer personal information to third parties for monetary compensation.</li>
-          <li>Non-discrimination: We will never discriminate against you for exercising your CCPA rights.</li>
-        </ul>
-
-        <h2>7. Children's Online Privacy Protection (COPPA)</h2>
-        <p>
-          SaveManager does not knowingly solicit or collect personal identifiable information from children under the
-          age of 13. If you believe your child has submitted personal details on our site without parental consent,
-          please contact us immediately at <a href="mailto:privacy@savemanager.site">privacy@savemanager.site</a>, and we
-          will promptly remove such records from our logs.
-        </p>
-
-        <h2>8. Changes to this Policy</h2>
-        <p>
-          We may update our Privacy Policy periodically to reflect technological advancements, legal requirements, or
-          changes to our advertising partnerships. Any revisions will be published on this page with an updated
-          "Effective Date" header.
-        </p>
-
-        <h2>9. Contact the Data Controller</h2>
-        <p>
-          For questions, feedback, or data privacy requests, you can contact our appointed Data Privacy Officer:
-        </p>
-        <div class="prose-callout success">
-          <strong>Data Protection Officer:</strong> SaveManager Privacy Team<br>
-          <strong>Direct Email:</strong> <a href="mailto:privacy@savemanager.site">privacy@savemanager.site</a><br>
-          <strong>General Support:</strong> <a href="mailto:support@savemanager.site">support@savemanager.site</a><br>
-          <strong>Mailing Address:</strong> SaveManager Legal Dept, 100 Continental Blvd, Suite 400, El Segundo, CA
-          90245, USA.
-        </div>
+        <h2>When you request a file</h2>
+        <p>ClipHarbor sends the link you submit to its server. The server may contact the source platform, a media host or an extraction provider to look up available files. Your browser may request previews and downloads from those services directly. Avoid sharing links that contain private access tokens.</p>
+        <p>Processing audio or combining separate streams can create temporary files on the media server. The application attempts to remove those files after the transfer. Hosting and media providers may log technical information such as IP addresses, request URLs and timestamps.</p>
+        <h2>What stays in this browser</h2>
+        <p>ClipHarbor uses local storage for your theme and recent media results. Entries can include source links, thumbnails, titles and download URLs. Session storage can hold a selected result as you move between pages and remember if you dismissed the installation prompt. Your browser may also cache site pages and images.</p>
+        <p>On a shared device, open <strong>History</strong> and choose <strong>Clear</strong> to remove the recent list. To remove other stored preferences, clear site data in your browser. Downloaded files and your browser’s own download records are managed separately.</p>
+        <h2>Email inquiries</h2>
+        <p>If you contact ClipHarbor, your email address and the information you include go to <a href="mailto:clipharbor.support@gmail.com">clipharbor.support@gmail.com</a>. Please leave out passwords, cookies and private links. Use the same address for privacy questions or requests about information you have shared.</p>
       </article>
     </div>
   </main>
 
   <!-- Footer -->
   <footer class="app-footer">
-    <div class="footer-grid container">
-      <div>
-        <div class="brand" style="margin-bottom: 12px;">
-          <img src="/logo-dark.png" alt="SaveManager Logo" class="brand-logo-img logo-dark-theme">
-          <img src="/logo-light.png" alt="SaveManager Logo" class="brand-logo-img logo-light-theme">
-          <span class="brand-text">SaveManager</span>
-        </div>
-        <p class="footer-desc">
-          Professional media manifest extractor for creators, editors, and curators.
-        </p>
-      </div>
-
-      <div class="footer-links">
-        <h4>Engines</h4>
-        <ul>
-          <li><a href="/#instagram">Instagram Reels</a></li>
-          <li><a href="/#facebook">Facebook Video</a></li>
-          <li><a href="/#pinterest">Pinterest Pin</a></li>
-          <li><a href="/#youtube">YouTube Shorts</a></li>
-        </ul>
-      </div>
-
-      <div class="footer-links">
-        <h4>Resources & Blog</h4>
-        <ul>
-          <li><a href="/blog">Creator Knowledge Base</a></li>
-          <li><a href="/blog/how-to-download-youtube-videos-in-1080p-and-4k">YouTube 1080p Guide</a></li>
-          <li><a href="/blog/video-codecs-explained-mp4-vs-webm-h264-vs-av1">Video Codecs Explained</a></li>
-          <li><a href="/sitemap.xml">XML Sitemap</a></li>
-        </ul>
-      </div>
-
-      <div class="footer-links">
-        <h4>Company & Legal</h4>
-        <ul>
-          <li><a href="/about">About Us</a></li>
-          <li><a href="/contact">Contact Support</a></li>
-          <li><a href="/dmca">DMCA Notice</a></li>
-          <li><a href="/privacy" style="color: var(--accent-light);">Privacy Policy</a></li>
-          <li><a href="/terms">Terms of Service</a></li>
-        </ul>
-      </div>
-    </div>
-
-    <div class="footer-bottom container">
-      <span>&copy; 2026 AllInOne Video Downloader. Independent creator tool. Not affiliated with Meta, Instagram, Pinterest, or
-        YouTube.</span>
-      <span style="font-family: var(--font-mono); font-size: 0.74rem;">SSL 256-BIT ENCRYPTED</span>
+    <div class="container footer-inner">
+      <strong>© 2026 ClipHarbor</strong>
+      <a href="/blog">Blog</a><a href="/about">About</a><a href="/contact">Contact</a>
+      <a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/dmca">Copyright</a>
     </div>
   </footer>
 
-  <!-- Recent Vault Drawer -->
+  <!-- History drawer -->
   <aside class="history-drawer" id="historyDrawer" aria-hidden="true">
     <div class="history-drawer-header">
       <div style="display: flex; align-items: center; gap: 8px;">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="10"></circle>
-          <polyline points="12 6 12 12 16 14"></polyline>
-        </svg>
-        <h3 style="font-family: var(--font-display); font-size: 1.1rem; font-weight: 700;">Media Vault</h3>
+        <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#clock"/></svg>
+        <h3 style="font-family: var(--font-display); font-size: 1.1rem; font-weight: 700;">History</h3>
       </div>
       <div style="display: flex; gap: 8px;">
         <button type="button" class="tactile-btn" id="clearHistoryBtn"
           style="padding: 4px 10px; font-size: 0.76rem;">Clear</button>
-        <button type="button" id="historyCloseBtn"
-          style="background: none; border: none; color: var(--text-mid); font-size: 1.4rem; cursor: pointer;">&times;</button>
+        <button type="button" id="historyCloseBtn" aria-label="Close history"
+          style="background: none; border: none; color: var(--text-mid); font-size: 1.4rem; cursor: pointer;"><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#xmark"/></svg></button>
       </div>
     </div>
     <div class="history-list" id="historyList"></div>

@@ -3,69 +3,41 @@
 
 <head>
   <meta charset="UTF-8">
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('clipharbor_theme') || localStorage.getItem('savemanager_theme') || 'dark'; } catch {}</script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>About AllInOne Video Downloader | Mission & Architecture</title>
-  <meta name="description"
-    content="Discover the mission, technology stack, and editorial standards behind AllInOne Video Downloader, the premier media manifest extraction utility for creators and editors.">
+  <title>About ClipHarbor</title>
+  <meta name="description" content="Save videos, photos and audio from supported public links on a phone, tablet or computer.">
   <link rel="canonical" href="https://reel.savemanager.site/about">
-  <meta name="robots" content="index, follow">
-
-  <meta property="og:title" content="About AllInOne Video Downloader | Mission & Architecture">
-  <meta property="og:description"
-    content="Discover how AllInOne Video Downloader empowers creators and video editors with client-side manifest extraction and media analysis.">
+  <meta property="og:title" content="About ClipHarbor">
+  <meta property="og:description" content="Save videos, photos and audio from supported public links on a phone, tablet or computer.">
   <meta property="og:url" content="https://reel.savemanager.site/about">
   <meta property="og:type" content="website">
-
-  <link rel="icon" type="image/jpeg" href="logo.jpg">
-  <link rel="apple-touch-icon" href="logo.jpg">
-  <link rel="stylesheet" href="style.css">
-
-  <!-- Adsterra Monetization Engine -->
-  <!-- Popunder (Unit 31438830) -->
-  <script src="https://ironcomparable.com/4c/e0/23/4ce02395b8f181b80855aa54d48901fb.js"></script>
-  <!-- Social Bar (Unit 31438831) -->
-  <script src="https://pl31539330.profitableratecpmnetwork.com/91/48/97/914897037f33e47baf45b063103afa59.js"></script>
+  <meta property="og:image" content="https://reel.savemanager.site/assets/icon-512.png">
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" href="/assets/icon-32.png" type="image/png" sizes="32x32">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/touch-icon.png">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="/style.css">
 </head>
 
 <body>
-  <div class="mesh-glow"></div>
 
   <!-- Header -->
   <header class="app-header">
     <div class="header-inner container">
-      <a href="/" class="brand" id="logoLink">
-        <img src="/logo-dark.png" alt="AllInOne Video Downloader Logo" class="brand-logo-img logo-dark-theme">
-        <img src="/logo-light.png" alt="AllInOne Video Downloader Logo" class="brand-logo-img logo-light-theme">
-        <div class="brand-text">
-          <span>AllInOne</span>
-          <span class="brand-sub">Downloader</span>
-        </div>
-      </a>
-
-      <nav class="nav-cluster">
+      <a href="/" class="brand" id="logoLink"><img class="symbol" src="/favicon.svg" width="34" height="34" alt="">ClipHarbor</a>
+      <nav class="nav-cluster" aria-label="Main">
         <a href="/" class="nav-link">Downloader</a>
-        <a href="/blog" class="nav-link">Guides & Blog</a>
-        <a href="/about" class="nav-link" style="color: var(--accent-light);">About</a>
+        <a href="/blog" class="nav-link">Blog</a>
+        <a href="/about" class="nav-link">About</a>
         <a href="/contact" class="nav-link">Contact</a>
       </nav>
-
       <div class="action-cluster">
-        <button type="button" class="theme-icon-btn" id="themeToggleBtn" title="Toggle Light/Dark Theme"
-          aria-label="Toggle Theme">
-          <svg class="theme-icon moon-icon" width="20" height="20" viewBox="0 0 24 24" fill="none"
-            stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-          </svg>
-        </button>
 
-        <button type="button" class="tactile-btn header-btn" id="historyToggleBtn" title="Open Media Vault"
-          aria-label="Media Vault">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10"></circle>
-            <polyline points="12 6 12 12 16 14"></polyline>
-          </svg>
-          <span class="btn-label-text">Vault</span>
-          <span class="history-pill" id="historyCount">0</span>
+        <button type="button" class="theme-icon-btn" id="themeToggleBtn" aria-label="Switch theme"><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#sun_max_fill"/></svg><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#moon_fill"/></svg></button>
+        <button type="button" class="tactile-btn header-btn" id="historyToggleBtn" aria-label="Media history">
+          <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#gobackward"/></svg><span class="btn-label-text">History</span><span class="history-pill" id="historyCount">0</span>
         </button>
       </div>
     </div>
@@ -73,153 +45,45 @@
 
   <main class="content-page container">
     <div class="content-hero">
-      <div class="content-hero-badge">Engineering & Integrity</div>
-      <h1 class="content-hero-title">Empowering Digital Archivists & Video Creators</h1>
-      <p class="content-hero-desc">
-        SaveManager is an open, client-centric media manifest extractor built for filmmakers, research archivists, and
-        content curators who need pristine video and audio inspection.
-      </p>
+      <div class="content-hero-badge">About</div>
+      <h1 class="content-hero-title">About ClipHarbor</h1>
+      <p class="content-hero-desc">Save videos, photos and audio from supported public links on a phone, tablet or computer.</p>
     </div>
-
     <div class="legal-layout">
-      <nav class="breadcrumb-nav" aria-label="Breadcrumb">
-        <a href="/">Home</a>
-        <span class="breadcrumb-separator">/</span>
-        <a href="/about" aria-current="page">About Us</a>
-      </nav>
-
       <article class="prose-card">
-        <h2>1. Our Story & Purpose</h2>
-        <p>
-          In an era where digital content disappears at the whim of platform algorithms, link rot, and sudden takedowns,
-          content creators, documentary editors, and academic researchers require dependable tools to inspect media
-          manifests and retain local offline copies of their creative assets.
-        </p>
-        <p>
-          Founded in 2026, <strong>SaveManager</strong> was engineered as an antidote to bloated, pop-up-riddled,
-          malware-infested download websites. We believe media extraction should be transparent, lightning fast, and
-          architecturally respectful of user privacy.
-        </p>
-
-        <h2>2. Our Core Principles</h2>
-        <ul>
-          <li><strong>Zero Persistent Storage:</strong> We do not keep, sell, or index user videos. When you download a
-            manifest, the bytes transfer through encrypted streams directly into your device.</li>
-          <li><strong>Studio-Grade Output:</strong> Unlike ordinary tools that compress or degrade video quality,
-            SaveManager preserves original bitrates up to 4K Ultra-HD with synchronized pristine AAC/Opus audio.</li>
-          <li><strong>Tactile, Beautiful Interface:</strong> Inspired by high-end audio engineering hardware and modern
-            SaaS standards (Linear, Raycast), our UI is clean, responsive, and available in both Dark and Light modes.
-          </li>
-          <li><strong>Educational Transparency:</strong> Through our comprehensive <a href="/blog">Guides & Knowledge
-              Hub</a>, we publish in-depth technical analyses explaining container formats, video codecs, and fair-use
-            copyright laws.</li>
-        </ul>
-
-        <h2>3. Technical Architecture</h2>
-        <p>
-          SaveManager utilizes a hybrid distributed architecture:
-        </p>
-        <ul>
-          <li><strong>Manifest Extraction Engine:</strong> Our backend parses DASH (Dynamic Adaptive Streaming over
-            HTTP) and HLS (HTTP Live Streaming) manifests to uncover unthrottled direct media URLs.</li>
-          <li><strong>Remuxing Pipeline:</strong> For modern platforms that serve video and audio on separate tracks
-            (such as YouTube 1080p and 4K), our server remuxes streams on the fly using standard MPEG-4 FastStart
-            (<code>-movflags +faststart</code>), relocating the <code>moov</code> metadata atom to the front of the file
-            so videos play instantly on mobile phone players (Android, iOS) without audio delay.</li>
-          <li><strong>Edge CDN Optimization:</strong> Frontend assets are cached globally via Vercel Edge Networks,
-            ensuring sub-50ms latency across North America, Europe, and Asia.</li>
-        </ul>
-
-        <h2>4. Editorial & Research Standards</h2>
-        <p>
-          All guides, tutorials, and technical explainers published on SaveManager undergo rigorous fact-checking by
-          video engineers with deep knowledge of FFmpeg, WebRTC, and media containers. We do not promote copyright
-          infringement; our guides emphasize legal fair-use archiving, creator backup workflows, and codec optimization.
-        </p>
-
-        <h2>5. Meet the Team & Community</h2>
-        <p>
-          SaveManager is maintained by an independent group of open-source contributors, videographers, and distributed
-          systems developers. We welcome community suggestions, bug reports, and partnership inquiries.
-        </p>
-
-        <div class="prose-callout success">
-          <strong>Get in Touch:</strong><br>
-          Have questions or want to partner with us? Visit our <a href="/contact">Contact Page</a> or write directly to
-          our engineering desk at <a href="mailto:contact@savemanager.site">contact@savemanager.site</a>.
-        </div>
+        <h2>What you can save</h2>
+        <p>Paste a link from Instagram, YouTube, TikTok, Facebook, Pinterest or X into the <a href="/">downloader</a>. Choose Extract to see the available files. A post might offer one photo, a carousel of several items or a video with a separate Audio Only option.</p>
+        <h2>How it works</h2>
+        <p>ClipHarbor sends the link to a server to look up the media. Some files can be passed through directly. Others require processing, such as combining YouTube picture and sound into one MP4. The available formats depend on the source. A private post, expired Story or sign-in requirement can prevent a download.</p>
+        <h2>After you save</h2>
+        <p>Your browser decides where the file goes. History keeps recent results in this browser, and links can expire. See <a href="/blog/find-downloaded-files">where to find a saved file</a> or read about <a href="/privacy">browser storage and privacy</a>.</p>
+        <h2>Contact</h2>
+        <p>For feedback or help with a link, email <a href="mailto:clipharbor.support@gmail.com">clipharbor.support@gmail.com</a>. Only save material you own or have permission to use.</p>
       </article>
     </div>
   </main>
 
   <!-- Footer -->
   <footer class="app-footer">
-    <div class="footer-grid container">
-      <div>
-        <div class="brand" style="margin-bottom: 12px;">
-          <img src="/logo-dark.png" alt="SaveManager Logo" class="brand-logo-img logo-dark-theme">
-          <img src="/logo-light.png" alt="SaveManager Logo" class="brand-logo-img logo-light-theme">
-          <span class="brand-text">SaveManager</span>
-        </div>
-        <p class="footer-desc">
-          Professional media manifest extractor for creators, editors, and curators.
-        </p>
-      </div>
-
-      <div class="footer-links">
-        <h4>Engines</h4>
-        <ul>
-          <li><a href="/#instagram">Instagram Reels</a></li>
-          <li><a href="/#facebook">Facebook Video</a></li>
-          <li><a href="/#pinterest">Pinterest Pin</a></li>
-          <li><a href="/#youtube">YouTube Shorts</a></li>
-        </ul>
-      </div>
-
-      <div class="footer-links">
-        <h4>Resources & Blog</h4>
-        <ul>
-          <li><a href="/blog">Creator Knowledge Base</a></li>
-          <li><a href="/blog/how-to-download-youtube-videos-in-1080p-and-4k">YouTube 1080p Guide</a></li>
-          <li><a href="/blog/video-codecs-explained-mp4-vs-webm-h264-vs-av1">Video Codecs Explained</a></li>
-          <li><a href="/sitemap.xml">XML Sitemap</a></li>
-        </ul>
-      </div>
-
-      <div class="footer-links">
-        <h4>Company & Legal</h4>
-        <ul>
-          <li><a href="/about" style="color: var(--accent-light);">About Us</a></li>
-          <li><a href="/contact">Contact Support</a></li>
-          <li><a href="/dmca">DMCA Notice</a></li>
-          <li><a href="/privacy">Privacy Policy</a></li>
-          <li><a href="/terms">Terms of Service</a></li>
-        </ul>
-      </div>
-    </div>
-
-    <div class="footer-bottom container">
-      <span>&copy; 2026 AllInOne Video Downloader. Independent creator tool. Not affiliated with Meta, Instagram, Pinterest, or
-        YouTube.</span>
-      <span style="font-family: var(--font-mono); font-size: 0.74rem;">SSL 256-BIT ENCRYPTED</span>
+    <div class="container footer-inner">
+      <strong>© 2026 ClipHarbor</strong>
+      <a href="/blog">Blog</a><a href="/about">About</a><a href="/contact">Contact</a>
+      <a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/dmca">Copyright</a>
     </div>
   </footer>
 
-  <!-- Recent Vault Drawer -->
+  <!-- History drawer -->
   <aside class="history-drawer" id="historyDrawer" aria-hidden="true">
     <div class="history-drawer-header">
       <div style="display: flex; align-items: center; gap: 8px;">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <circle cx="12" cy="12" r="10"></circle>
-          <polyline points="12 6 12 12 16 14"></polyline>
-        </svg>
-        <h3 style="font-family: var(--font-display); font-size: 1.1rem; font-weight: 700;">Media Vault</h3>
+        <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#clock"/></svg>
+        <h3 style="font-family: var(--font-display); font-size: 1.1rem; font-weight: 700;">History</h3>
       </div>
       <div style="display: flex; gap: 8px;">
         <button type="button" class="tactile-btn" id="clearHistoryBtn"
           style="padding: 4px 10px; font-size: 0.76rem;">Clear</button>
-        <button type="button" id="historyCloseBtn"
-          style="background: none; border: none; color: var(--text-mid); font-size: 1.4rem; cursor: pointer;">&times;</button>
+        <button type="button" id="historyCloseBtn" aria-label="Close history"
+          style="background: none; border: none; color: var(--text-mid); font-size: 1.4rem; cursor: pointer;"><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#xmark"/></svg></button>
       </div>
     </div>
     <div class="history-list" id="historyList"></div>

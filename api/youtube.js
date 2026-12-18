@@ -166,76 +166,51 @@ export async function getYouTubeMedia(url) {
   const author = result.author || meta.author_name || 'YouTube Creator';
   const thumb = result.thumbnail || highResThumb;
 
-  // Build clean download options from actual extracted streams
   const downloadOptions = [];
-
-  // Group MP4 video streams
-  const mp4Streams = result.streams.filter(s => s.mimeType && s.mimeType.includes('video/mp4'));
-  const audioStreams = result.streams.filter(s => s.mimeType && s.mimeType.includes('audio/'));
-
-  if (mp4Streams.length > 0) {
-    // Sort highest resolution first
-    mp4Streams.sort((a, b) => (b.height || 0) - (a.height || 0));
-
-    const backendBase = (process.env.YTDLP_BACKEND_URL || 'https://savemanager-api.onrender.com').replace(/\/+$/, '');
-    const bestAudio = audioStreams.length > 0 ? audioStreams[0] : null;
-
-    const bestVideo = mp4Streams[0];
-    const sizeMb = bestVideo.contentLength ? `~${Math.round(bestVideo.contentLength / (1024 * 1024))} MB` : 'HD Stream';
-    const bestHasAudio = bestVideo.audioChannels || (bestVideo.mimeType && bestVideo.mimeType.includes('audio'));
-    const bestUrl = (!bestHasAudio && bestAudio) 
-      ? `${backendBase}/mux?video_url=${encodeURIComponent(bestVideo.url)}&audio_url=${encodeURIComponent(bestAudio.url)}&filename=${encodeURIComponent(`youtube_${videoId}_${bestVideo.qualityLabel || '1080p'}.mp4`)}`
-      : bestVideo.url;
-
-    downloadOptions.push({
-      label: `${bestVideo.qualityLabel || '1080p HD'} Video (MP4 - Audio Included)`,
-      quality: bestVideo.qualityLabel || '1080p',
-      format: 'mp4',
-      url: bestUrl,
-      sizeEstimate: sizeMb
+  const backendBase = (process.env.YTDLP_BACKEND_URL || 'https://savemanager-api.onrender.com').replace(/\/+$/, '');
+  const audio = result.streams.filter(s => /^audio\/(mp4|webm|mpeg|ogg|aac)\b/i.test(s.mimeType))
+    .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
+  const videos = result.streams.filter(s => s.mimeType?.startsWith('video/mp4'))
+    .sort((a, b) => (b.height || 0) - (a.height || 0));
+  let preview = null;
+  const sizes = new Set();
+  for (const video of videos) {
+    const quality = video.qualityLabel || (video.height ? `${video.height}p` : 'Original');
+    const combined = Boolean(video.audioChannels || video.audioQuality || /mp4a|opus/i.test(video.mimeType));
+    if (combined && !preview) preview = video.url;
+    if (sizes.has(quality) || (!combined && !audio)) continue;
+    sizes.add(quality);
+    const params = new URLSearchParams({
+      video_url: video.url, require_audio: '1', filename: 'youtube_' + videoId + '_' + quality + '.mp4'
     });
-
-    if (mp4Streams.length > 1) {
-      const standardVideo = mp4Streams[Math.floor(mp4Streams.length / 2)];
-      const standardSize = standardVideo.contentLength ? `~${Math.round(standardVideo.contentLength / (1024 * 1024))} MB` : 'SD Stream';
-      const stdHasAudio = standardVideo.audioChannels || (standardVideo.mimeType && standardVideo.mimeType.includes('audio'));
-      const stdUrl = (!stdHasAudio && bestAudio)
-        ? `${backendBase}/mux?video_url=${encodeURIComponent(standardVideo.url)}&audio_url=${encodeURIComponent(bestAudio.url)}&filename=${encodeURIComponent(`youtube_${videoId}_${standardVideo.qualityLabel || '720p'}.mp4`)}`
-        : standardVideo.url;
-
-      downloadOptions.push({
-        label: `${standardVideo.qualityLabel || '720p'} Video (MP4 - Audio Included)`,
-        quality: standardVideo.qualityLabel || 'Standard',
-        format: 'mp4',
-        url: stdUrl,
-        sizeEstimate: standardSize
-      });
-    }
-  }
-
-  // Audio streams
-  if (audioStreams.length > 0) {
-    const bestAudio = audioStreams[0];
-    const audioSize = bestAudio.contentLength ? `~${Math.round(bestAudio.contentLength / (1024 * 1024))} MB` : 'Audio Track';
+    if (!combined) params.set('audio_url', audio.url);
     downloadOptions.push({
-      label: 'Audio Only (MP3/AAC)',
-      quality: 'High Bitrate Audio',
-      format: 'mp3',
-      url: bestAudio.url,
-      sizeEstimate: audioSize
+      type: 'video', hasAudio: true, label: quality + ' Video with sound',
+      quality, format: 'mp4', url: backendBase + '/mux?' + params
     });
   }
+  if (audio) {
+    const subtype = audio.mimeType.split(';')[0].split('/')[1].toLowerCase();
+    downloadOptions.push({
+      type: 'audio', label: 'Audio Only',
+      quality: audio.bitrate ? Math.round(audio.bitrate / 1000) + ' kbps' : null,
+      format: ({ mp4: 'm4a', mpeg: 'mp3' })[subtype] || subtype,
+      url: audio.url,
+      sizeEstimate: audio.contentLength ? (audio.contentLength / 1048576).toFixed(1) + ' MB' : null
+    });
+  } else if (preview) {
+    const params = new URLSearchParams({url: preview, filename: 'youtube_' + videoId + '_audio.mp3'});
+    downloadOptions.push({type: 'audio', label: 'Audio Only', format: 'mp3', url: backendBase + '/audio?' + params});
+  }
+  if (!downloadOptions.length) throw new Error('No downloadable YouTube streams found.');
 
   // Thumbnail
   downloadOptions.push({
-    label: 'MaxRes Thumbnail (JPG)',
-    quality: '1920x1080 Ultra HD',
+    type: 'image', label: 'Thumbnail',
+    quality: 'Original',
     format: 'jpg',
-    url: thumb,
-    sizeEstimate: '~400 KB'
+    url: thumb
   });
-
-  const primaryVideoUrl = downloadOptions[0]?.url;
 
   return {
     platform: 'youtube',
@@ -243,13 +218,13 @@ export async function getYouTubeMedia(url) {
     title: title,
     author: author,
     thumbnail: thumb,
-    videoUrl: primaryVideoUrl,
+    videoUrl: preview,
     downloadOptions: downloadOptions
   };
 }
 
 export default async function handler(req, res) {
-  const { url } = req.query || req.body || {};
+  const url = req.query?.url || req.body?.url;
   if (!url) {
     return res.status(400).json({ error: 'URL parameter is required' });
   }

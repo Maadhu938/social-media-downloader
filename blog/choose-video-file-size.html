@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('clipharbor_theme') || localStorage.getItem('savemanager_theme') || 'dark'; } catch {}</script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How much space will a video take? | ClipHarbor</title>
+  <meta name="description" content="Estimate the size of a video before a trip and decide when a smaller copy will do.">
+  <link rel="canonical" href="https://reel.savemanager.site/blog/choose-video-file-size">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="How much space will a video take?">
+  <meta property="og:description" content="Estimate the size of a video before a trip and decide when a smaller copy will do.">
+  <meta property="og:image" content="https://reel.savemanager.site/images/size.webp">
+  <meta property="og:url" content="https://reel.savemanager.site/blog/choose-video-file-size">
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" href="/assets/icon-32.png" type="image/png" sizes="32x32">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/touch-icon.png">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="/style.css">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "How much space will a video take?", "description": "Estimate the size of a video before a trip and decide when a smaller copy will do.", "image": "https://reel.savemanager.site/images/size.webp", "dateModified": "2026-12-18", "mainEntityOfPage": "https://reel.savemanager.site/blog/choose-video-file-size"}</script>
+</head>
+
+<body>
+
+  <!-- Header -->
+  <header class="app-header">
+    <div class="header-inner container">
+      <a href="/" class="brand" id="logoLink"><img class="symbol" src="/favicon.svg" width="34" height="34" alt="">ClipHarbor</a>
+      <nav class="nav-cluster" aria-label="Main">
+        <a href="/" class="nav-link">Downloader</a>
+        <a href="/blog" class="nav-link">Blog</a>
+        <a href="/about" class="nav-link">About</a>
+        <a href="/contact" class="nav-link">Contact</a>
+      </nav>
+      <div class="action-cluster">
+
+        <button type="button" class="theme-icon-btn" id="themeToggleBtn" aria-label="Switch theme"><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#sun_max_fill"/></svg><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#moon_fill"/></svg></button>
+        <button type="button" class="tactile-btn header-btn" id="historyToggleBtn" aria-label="Media history">
+          <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#gobackward"/></svg><span class="btn-label-text">History</span><span class="history-pill" id="historyCount">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="content-page container">
+    <article class="article-post-header">
+      <nav class="breadcrumb-nav"><a href="/blog">All guides</a> / Formats</nav>
+      <h1 class="article-post-title">How much space will a video take?</h1>
+      <p class="article-post-meta">18 December 2026 · ClipHarbor</p>
+      <img class="article-art" alt="A red kitchen scale weighing two film reels of different sizes." src="/images/size.webp" width="1440" height="810">
+      <div class="prose-card">
+        <p>You have 2 GB left on a tablet and want to save three half-hour lessons. Can you fit all three? The resolution label alone won’t tell you. The useful number here is the average bitrate, or how much data the file uses each second.</p>
+        <h2>Make a quick estimate</h2>
+        <p>When you know the combined average bitrate of the picture and sound, multiply that number in megabits per second by the length in seconds, then divide by eight. The result is roughly the file size in megabytes. The division converts bits to bytes.</p>
+        <p>A 30-minute lesson runs for 1,800 seconds. At 4 megabits per second, that works out to <strong>900 MB</strong>. Three lessons would need about 2.7 GB. At 2 megabits per second, the same three would take about 1.35 GB. Leave room for variation and other files.</p>
+        <h2>When there’s no bitrate listed</h2>
+        <p>Save one representative lesson and check its size in your file manager. For example, if a 10-minute clip is 140 MB, a half-hour clip at a similar bitrate would be about 420 MB. A lecture with static slides and a fast-moving sports demonstration can differ even at the same resolution.</p>
+        <h2>Decide which detail matters</h2>
+        <p>Try a smaller option and pause on the smallest text you need to read. If it stays legible, keep that version. For a discussion you plan to listen to, <a href="/blog/extract-audio-from-video-mp3-guide">Audio Only</a> leaves out the picture. Check the saved file before deleting another copy to make space.</p>
+      </div>
+    </article>
+  </main>
+
+  <!-- Footer -->
+  <footer class="app-footer">
+    <div class="container footer-inner">
+      <strong>© 2026 ClipHarbor</strong>
+      <a href="/blog">Blog</a><a href="/about">About</a><a href="/contact">Contact</a>
+      <a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/dmca">Copyright</a>
+    </div>
+  </footer>
+
+  <!-- History drawer -->
+  <aside class="history-drawer" id="historyDrawer" aria-hidden="true">
+    <div class="history-drawer-header">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#clock"/></svg>
+        <h3 style="font-family: var(--font-display); font-size: 1.1rem; font-weight: 700;">History</h3>
+      </div>
+      <div style="display: flex; gap: 8px;">
+        <button type="button" class="tactile-btn" id="clearHistoryBtn"
+          style="padding: 4px 10px; font-size: 0.76rem;">Clear</button>
+        <button type="button" id="historyCloseBtn" aria-label="Close history"
+          style="background: none; border: none; color: var(--text-mid); font-size: 1.4rem; cursor: pointer;"><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#xmark"/></svg></button>
+      </div>
+    </div>
+    <div class="history-list" id="historyList"></div>
+  </aside>
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="/app.js"></script>
+</body>
+
+</html>

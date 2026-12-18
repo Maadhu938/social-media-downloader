@@ -9,6 +9,22 @@
 const memoryCache = new Map();
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour in-memory cache
 
+function mediaOption(m, idx) {
+  const suffix = m.url?.split(/[?#]/)[0].match(/\.(mp3|mp4|m4a|aac|opus|ogg|flac|wav|webm|jpg|png|webp)$/i)?.[1];
+  const ext = (m.extension || m.ext || suffix || '').toLowerCase().replace(/^\./, '');
+  const audio = m.type === 'audio' || /^(audio only|original audio|audio track|mp3 audio)/i.test(m.label) || /^(m4a|mp3|ogg|opus|aac|wav|flac|weba)$/.test(ext);
+  const image = m.type === 'image' || /^(png|jpg|jpeg|webp)$/.test(ext);
+  return {
+    type: audio ? 'audio' : image ? 'image' : 'video',
+    label: audio ? 'Audio Only' : image ? 'Image' : m.label || m.quality || 'Video ' + (idx + 1),
+    quality: m.quality || m.resolution,
+    hasAudio: m.hasAudio ?? m.has_audio,
+    format: audio && ext === 'mp4' ? 'm4a' : ext || (audio ? 'audio' : image ? 'jpg' : 'mp4'),
+    url: m.url,
+    sizeEstimate: m.formattedSize
+  };
+}
+
 export async function fetchFromRapidApi(url, platform = 'video') {
   const apiKey = process.env.RAPIDAPI_KEY;
 
@@ -31,7 +47,7 @@ export async function fetchFromRapidApi(url, platform = 'video') {
       const igHost = 'instagram-reels-downloader-api.p.rapidapi.com';
       // Clean Instagram URL to remove tracking parameters (?igsh=..., /share/reel/...)
       const scMatch = url.match(/(?:reel|reels|p|share\/reel)\/([A-Za-z0-9_-]+)/i);
-      const cleanUrl = scMatch ? `https://www.instagram.com/reel/${scMatch[1]}/` : url;
+      const cleanUrl = scMatch && !url.includes('/p/') ? `https://www.instagram.com/reel/${scMatch[1]}/` : url;
       const igEndpoint = `https://${igHost}/download?url=${encodeURIComponent(cleanUrl)}`;
 
       const res = await fetch(igEndpoint, {
@@ -69,16 +85,7 @@ export async function fetchFromRapidApi(url, platform = 'video') {
         videoUrl: videoMedia ? videoMedia.url : null,
         duration: null,
         platform: 'instagram',
-        downloadOptions: medias.map((m, idx) => {
-          const isAudio = m.type === 'audio' || m.extension === 'm4a';
-          return {
-            label: isAudio ? `Original Audio (${m.quality || 'M4A'})` : `HD Video (${m.quality || m.resolution || 'MP4'})`,
-            quality: m.quality || (isAudio ? 'Audio' : 'HD'),
-            format: m.extension || (isAudio ? 'm4a' : 'mp4'),
-            url: m.url,
-            sizeEstimate: m.resolution || m.quality || 'Original Stream'
-          };
-        })
+        downloadOptions: medias.map(mediaOption)
       };
 
       // Store in memory cache
@@ -119,16 +126,7 @@ export async function fetchFromRapidApi(url, platform = 'video') {
       videoUrl: videoMedia ? videoMedia.url : null,
       duration: data.duration || null,
       platform: platform,
-      downloadOptions: data.medias.map((m, idx) => {
-        const isAudio = m.type === 'audio' || m.ext === 'mp3';
-        return {
-          label: m.label || m.quality || (isAudio ? 'MP3 Audio' : `Video Stream ${idx + 1}`),
-          quality: m.quality || m.label || (isAudio ? 'Audio' : 'HD'),
-          format: m.ext || (isAudio ? 'mp3' : 'mp4'),
-          url: m.url,
-          sizeEstimate: m.formattedSize || (m.width && m.height ? `${m.width}x${m.height}` : 'Direct Link')
-        };
-      })
+      downloadOptions: data.medias.map(mediaOption)
     };
 
     // Store in cache

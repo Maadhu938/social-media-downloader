@@ -1,7 +1,6 @@
-/**
- * SaveManager - Studio Grade Controller
- * Fast, tactile, responsive client controller with realistic live terminal ticker
- */
+function symbol(name) {
+  return '<svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#' + name + '"/></svg>';
+}
 
 const AppState = {
   currentPlatform: 'auto',
@@ -26,19 +25,16 @@ const DOM = {
   errorMessage: document.getElementById('errorMessage'),
   errorCloseBtn: document.getElementById('errorCloseBtn'),
   loadingCard: document.getElementById('loadingCard'),
-  loadingTitle: document.getElementById('loadingTitle'),
   loadingSubtitle: document.getElementById('loadingSubtitle'),
   resultSection: document.getElementById('resultSection'),
   resultCard: document.getElementById('resultSection'),
   resPlatformName: document.getElementById('resPlatformName'),
   resMediaAuthor: document.getElementById('resMediaAuthor'),
   resMediaTitle: document.getElementById('resMediaTitle'),
-  specContainer: document.getElementById('specContainer'),
-  specResolution: document.getElementById('specResolution'),
-  specAudio: document.getElementById('specAudio'),
+  formatSwitch: document.getElementById('formatSwitch'),
+  downloadStatus: document.getElementById('downloadStatus'),
   previewVideo: document.getElementById('previewVideoPlayer'),
   previewImage: document.getElementById('previewImage'),
-  playOverlayBtn: document.getElementById('playOverlayBtn'),
   mediaDurationBadge: document.getElementById('mediaDurationBadge'),
   downloadOptionsGrid: document.getElementById('downloadOptionsGrid'),
   copyShareLinkBtn: document.getElementById('copyShareLinkBtn'),
@@ -60,72 +56,27 @@ const DOM = {
   iosModalDismissBtn: document.getElementById('iosModalDismissBtn')
 };
 
-// Adsterra Smartlink & Monetization Controller
-window.SaveManagerSponsors = window.SaveManagerSponsors || {
-  smartlinkFastServer: 'https://ironcomparable.com/cc6yaevm7?key=1c1ac831ba00fe353015701765ecf878',
-  smartlinkDownloadTrigger: 'https://ironcomparable.com/bcdikwk6?key=c0e9f6a8622ad5109ea674f7af31f6b8',
-  smartlinkUrl: 'https://ironcomparable.com/cc6yaevm7?key=1c1ac831ba00fe353015701765ecf878',
-
-  triggerSmartlink: function (force, url) {
-    try {
-      const targetUrl = url || this.smartlinkDownloadTrigger || this.smartlinkUrl;
-      const now = Date.now();
-      const last = parseInt(sessionStorage.getItem('sm_smartlink_last') || '0', 10);
-      if (!force && (now - last < 30000)) {
-        return false;
-      }
-      sessionStorage.setItem('sm_smartlink_last', now.toString());
-      window.open(targetUrl, '_blank', 'noopener,noreferrer');
-      return true;
-    } catch (e) {
-      return false;
-    }
-  },
-  init: function () {},
-  renderAllSlots: function () {},
-  triggerDownloadSponsor: function () {
-    return this.triggerSmartlink();
-  }
-};
-window.SaveManagerAds = window.SaveManagerSponsors;
-
-function triggerSmartlink(force, url) {
-  return window.SaveManagerSponsors.triggerSmartlink(force, url);
-}
-
-// URL Detection Regexes
-const PlatformDetectors = {
-  instagram: /instagram\.com\/(?:reel|reels|p|share\/reel)\/([A-Za-z0-9_-]+)/i,
-  facebook: /(?:facebook\.com\/(?:reel|watch|.*\/videos)\/|fb\.watch\/|facebook\.com\/share\/)/i,
-  pinterest: /(?:pinterest\.[a-z.]+\/pin\/|pin\.it\/)/i,
-  youtube: /(?:youtube\.com\/(?:watch\?v=|shorts\/|live\/)|youtu\.be\/)/i,
-  tiktok: /(?:tiktok\.com\/(?:@[\w.-]+\/video\/\d+|v\/\d+|embed\/\d+)|vm\.tiktok\.com\/[\w.-]+|vt\.tiktok\.com\/[\w.-]+)/i,
-  twitter: /(?:twitter\.com\/(?:[\w_]+\/status\/\d+|i\/status\/\d+)|x\.com\/(?:[\w_]+\/status\/\d+|i\/status\/\d+))/i
-};
-
 function detectPlatform(url) {
   if (!url) return null;
-  const clean = url.trim();
-
-  if (PlatformDetectors.instagram.test(clean)) return 'instagram';
-  if (PlatformDetectors.tiktok.test(clean)) return 'tiktok';
-  if (PlatformDetectors.youtube.test(clean)) return 'youtube';
-  if (PlatformDetectors.facebook.test(clean)) return 'facebook';
-  if (PlatformDetectors.pinterest.test(clean)) return 'pinterest';
-  if (PlatformDetectors.twitter.test(clean)) return 'twitter';
-
-  if (clean.includes('instagram.com')) return 'instagram';
-  if (clean.includes('tiktok.com')) return 'tiktok';
-  if (clean.includes('youtube.com') || clean.includes('youtu.be')) return 'youtube';
-  if (clean.includes('facebook.com') || clean.includes('fb.watch')) return 'facebook';
-  if (clean.includes('pinterest.') || clean.includes('pin.it')) return 'pinterest';
-  if (clean.includes('twitter.com') || clean.includes('x.com')) return 'twitter';
-
+  let host;
+  try {
+    const value = url.trim();
+    host = new URL(/^https?:\/\//i.test(value) ? value : 'https://' + value).hostname.replace(/\.$/, '');
+  } catch {
+    return null;
+  }
+  const matches = (...domains) => domains.some(domain => host === domain || host.endsWith('.' + domain));
+  if (matches('instagram.com')) return 'instagram';
+  if (matches('facebook.com', 'fb.watch', 'fb.com')) return 'facebook';
+  if (matches('pin.it') || /(^|\.)pinterest\.(?:com|(?:com?\.)?[a-z]{2})$/.test(host)) return 'pinterest';
+  if (matches('youtube.com', 'youtu.be')) return 'youtube';
+  if (matches('tiktok.com')) return 'tiktok';
+  if (matches('twitter.com', 'x.com')) return 'twitter';
   return null;
 }
 
 const SVG_ICONS = {
-  link: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>`,
+  link: symbol('link'),
   instagram: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"></rect><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"></path><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"></line></svg>`,
   tiktok: `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64c.298-.002.595.042.88.13V9.4a6.33 6.33 0 0 0-1-.08A6.34 6.34 0 0 0 3 15.66a6.34 6.34 0 0 0 10.82 4.49 6.3 6.3 0 0 0 1.86-4.49V8.58a8.27 8.27 0 0 0 4.84 1.56V6.69h-.93z"/></svg>`,
   youtube: `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>`,
@@ -160,16 +111,20 @@ function updateUrlDetectionUI() {
 // Switch Platform Tabs
 window.switchPlatformTab = function(platform) {
   AppState.currentPlatform = platform;
+  AppState.instagramMode = null;
+  document.getElementById('inputHint').textContent = '';
+  document.querySelectorAll('[data-instagram]').forEach(btn => btn.setAttribute('aria-pressed', 'false'));
   DOM.body.setAttribute('data-active-platform', platform);
 
   DOM.segmentItems.forEach(item => {
     const p = item.getAttribute('data-platform');
     item.classList.toggle('is-active', p === platform);
+    item.setAttribute('aria-pressed', String(p === platform));
   });
 
   const placeholders = {
-    auto: 'Paste any Instagram, TikTok, YouTube, Facebook, Pinterest, or Twitter link...',
-    instagram: 'Paste Instagram Reel or Post link (e.g. instagram.com/reel/...)',
+    auto: 'Paste a link here',
+    instagram: 'Paste an Instagram Reel, post or Story link',
     tiktok: 'Paste TikTok video link (e.g. tiktok.com/@user/video/...)',
     youtube: 'Paste YouTube Shorts or Video link (e.g. youtube.com/shorts/...)',
     facebook: 'Paste Facebook Reel or Watch link (e.g. facebook.com/reel/...)',
@@ -179,6 +134,36 @@ window.switchPlatformTab = function(platform) {
 
   DOM.urlInput.placeholder = placeholders[platform] || placeholders.auto;
 };
+
+function instagramMode(mode) {
+  switchPlatformTab('instagram');
+  AppState.instagramMode = mode;
+  DOM.previewVideo.pause();
+  DOM.resultSection.style.display = 'none';
+  hideError();
+  const story = mode === 'story';
+  DOM.urlInput.placeholder = story ? 'instagram.com/stories/name/123…' : 'instagram.com/p/…';
+  document.getElementById('inputHint').textContent = story
+    ? 'Copy the link to one active Story. Instagram may require sign-in.'
+    : 'Copy a public photo, video or carousel link. You can save each available item.';
+  document.querySelector('[data-instagram="' + mode + '"]').setAttribute('aria-pressed', 'true');
+  DOM.urlInput.focus();
+  DOM.urlInput.select();
+}
+
+document.querySelectorAll('[data-instagram]').forEach(btn => {
+  btn.addEventListener('click', () => instagramMode(btn.dataset.instagram));
+});
+
+document.querySelectorAll('.topic-filters button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const topic = btn.textContent;
+    document.querySelectorAll('.topic-filters button').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+    document.querySelectorAll('[data-topic]').forEach(row => {
+      row.hidden = topic !== 'All' && row.dataset.topic !== topic;
+    });
+  });
+});
 
 // Clipboard Paste
 async function pasteFromClipboard() {
@@ -196,6 +181,7 @@ async function pasteFromClipboard() {
     DOM.urlInput.focus();
   } catch (err) {
     DOM.urlInput.focus();
+    showToast("Paste the link into the field from your clipboard.");
   }
 }
 
@@ -211,7 +197,8 @@ function showToast(message, type = 'info') {
   const toast = document.createElement('div');
   toast.className = 'toast';
   const icon = type === 'success' ? '✓' : type === 'error' ? '✕' : 'ℹ';
-  toast.innerHTML = `<span style="color: #818cf8; font-family: var(--font-mono); margin-right: 6px;">[${icon}]</span> <span>${message}</span>`;
+  toast.innerHTML = `<span style="color: var(--accent-light); font-family: var(--font-mono); margin-right: 6px;">[${icon}]</span> <span></span>`;
+  toast.lastElementChild.textContent = message;
   container.appendChild(toast);
 
   setTimeout(() => {
@@ -258,15 +245,26 @@ function runTerminalTicker() {
 // Form Submission
 async function handleDownloadSubmit(e) {
   if (e) e.preventDefault();
+  if (AppState.isLoading) return;
 
   const url = DOM.urlInput.value.trim();
   if (!url) {
-    showError('Link Required', 'Please paste a valid video URL.');
+    showError('Link Required', 'Paste a link to a post, Story or video.');
     DOM.urlInput.focus();
     return;
   }
 
+  if (AppState.instagramMode === 'story' && !/instagram\.com\/stories\/[\w.]+\/\d+/i.test(url)) {
+    showError('Story link needed', 'Copy a link to one Story, including the number after the username.');
+    return;
+  }
+  if (AppState.instagramMode === 'post' && !/instagram\.com\/(?:[\w.]+\/)?p\//i.test(url)) {
+    showError('Post link needed', 'Copy an Instagram post link containing /p/ or choose Auto.');
+    return;
+  }
   hideError();
+  DOM.previewVideo.pause();
+  DOM.submitBtn.disabled = true;
   AppState.isLoading = true;
   DOM.submitBtn.classList.add('is-loading');
   DOM.loadingCard.style.display = 'block';
@@ -284,198 +282,200 @@ async function handleDownloadSubmit(e) {
       body: JSON.stringify({ url, platform })
     });
 
-    const json = await res.json();
-    clearInterval(tickerTimer);
-
-    if (!res.ok || !json.success) {
-      throw new Error(json.error || 'Failed to extract media.');
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) {
+      throw new Error(json?.error || 'Could not find media. Check the link and try again.');
     }
 
-    setTimeout(() => {
-      DOM.loadingCard.style.display = 'none';
-      DOM.submitBtn.classList.remove('is-loading');
-      AppState.isLoading = false;
-      renderMediaResult(json.data);
-      saveToHistory(json.data);
-    }, 350);
-
+    const media = { ...json.data, originalUrl: url };
+    renderMediaResult(media);
+    saveToHistory(media);
   } catch (err) {
+    showError('Could not load media', err.message);
+  } finally {
     clearInterval(tickerTimer);
     DOM.loadingCard.style.display = 'none';
     DOM.submitBtn.classList.remove('is-loading');
+    DOM.submitBtn.disabled = false;
     AppState.isLoading = false;
-    showError('Download Error', err.message);
   }
 }
 
-// Render Media Result
-function renderMediaResult(media) {
-  const resultSec = DOM.resultSection || DOM.resultCard || document.getElementById('resultSection');
-  if (!resultSec) return;
-  AppState.currentMedia = media;
+// Older history entries used display labels for format detection.
+function downloadType(option) {
+  if (option.type) return option.type;
+  if (/^(audio only|original audio|audio track|mp3 audio)/i.test(option.label)
+      || /^(m4a|mp3|aac|ogg|opus|wav|flac|weba)$/i.test(option.format)) return 'audio';
+  return /^(jpe?g|png|webp|gif)$/i.test(option.format) ? 'image' : 'video';
+}
 
-  if (DOM.resPlatformName) DOM.resPlatformName.textContent = (media.platform || 'MEDIA').toUpperCase();
-  if (DOM.resMediaAuthor) DOM.resMediaAuthor.textContent = media.author || '@creator';
-  if (DOM.resMediaTitle) DOM.resMediaTitle.textContent = media.title || 'Extracted Social Video';
+const formats = {
+  video: ['Video', 'play_rectangle_fill'],
+  audio: ['Audio Only', 'music_note_2'],
+  image: ['Image', 'photo_fill']
+};
 
-  // Tech Specs
-  if (DOM.specContainer) DOM.specContainer.textContent = media.isImagePin ? 'JPEG / WebP' : 'MP4 (H.264)';
-  if (DOM.specResolution) DOM.specResolution.textContent = media.isImagePin ? 'Original 4K' : '1080p HD';
-  if (DOM.specAudio) DOM.specAudio.textContent = media.isImagePin ? 'N/A' : '320kbps AAC';
-
-  // Preview Video/Image
-  if (media.videoUrl && DOM.previewVideo) {
-    DOM.previewVideo.src = media.videoUrl;
-    DOM.previewVideo.poster = media.thumbnail || '';
-    DOM.previewVideo.style.display = 'block';
-    if (DOM.previewImage) DOM.previewImage.style.display = 'none';
-    if (DOM.playOverlayBtn) DOM.playOverlayBtn.style.display = 'flex';
-    if (DOM.mediaDurationBadge) DOM.mediaDurationBadge.textContent = '1080p Master';
-  } else if (media.thumbnail && DOM.previewImage) {
-    DOM.previewImage.src = media.thumbnail;
-    DOM.previewImage.style.display = 'block';
-    if (DOM.previewVideo) DOM.previewVideo.style.display = 'none';
-    if (DOM.playOverlayBtn) DOM.playOverlayBtn.style.display = 'none';
-    if (DOM.mediaDurationBadge) DOM.mediaDurationBadge.textContent = 'Original JPG';
+async function saveAudio(link, media) {
+  if (link.getAttribute('aria-busy') === 'true') return;
+  const caption = link.querySelector('span');
+  link.setAttribute('aria-busy', 'true');
+  caption.textContent = 'Preparing…';
+  DOM.downloadStatus.textContent = 'Preparing audio. Longer videos may take a minute.';
+  try {
+    const response = await fetch(link.href);
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      throw new Error(error?.detail || 'Audio unavailable. Extract the link again.');
+    }
+    const file = await response.blob();
+    if (!file.size || /^(video|text)\/|^application\/json/i.test(file.type)) {
+      throw new Error('No audio file was returned. Try a different link.');
+    }
+    const anchor = document.createElement('a');
+    anchor.href = URL.createObjectURL(file);
+    anchor.download = link.download;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(anchor.href), 60000);
+    if (AppState.currentMedia === media) DOM.downloadStatus.textContent = 'Audio ready. Check your downloads.';
+  } catch (err) {
+    if (AppState.currentMedia === media) {
+      DOM.downloadStatus.textContent = err instanceof TypeError
+        ? 'Could not reach the audio service. Please try again.' : err.message;
+    }
+  } finally {
+    link.removeAttribute('aria-busy');
+    caption.textContent = 'Save';
   }
+}
 
-  // Populate Download Decks
-  if (DOM.downloadOptionsGrid) {
-    DOM.downloadOptionsGrid.innerHTML = '';
-    const options = media.downloadOptions || [];
+function renderDownloadOptions(media) {
+  const grid = DOM.downloadOptionsGrid;
+  const controls = DOM.formatSwitch;
+  controls.replaceChildren();
+  grid.replaceChildren();
+  DOM.downloadStatus.textContent = '';
+  const options = (media.downloadOptions || []).filter(o => /^https?:\/\//i.test(o.url));
+  const groups = { video: [], audio: [], image: [] };
+  for (const option of options) {
+    // Do not offer old, unverified YouTube video links from local history.
+    if (media.platform === 'youtube' && downloadType(option) === 'video' &&
+        (!option.hasAudio || !option.proxyUrl?.includes('require_audio=1'))) continue;
+    groups[downloadType(option)]?.push(option);
+  }
+  groups.audio = groups.audio.filter(a => !groups.video.some(v => v.url === a.url)
+    && a.label !== 'Audio Track (Original Sound)' && a.label !== 'Audio Only (MP3/AAC)');
 
-    if (options.length === 0 && media.videoUrl) {
-      options.push({
-        label: '1080p HD Video',
-        quality: 'Master MP4',
-        format: 'mp4',
-        url: media.videoUrl,
-        sizeEstimate: 'Original Stream'
-      });
+  function select(type) {
+    for (const button of controls.children) {
+      button.setAttribute('aria-pressed', String(button.dataset.type === type));
     }
-
-    // 1. Featured High-Speed Server (Adsterra Smartlink Direct Partner)
-    const smartlinkRow = document.createElement('div');
-    smartlinkRow.className = 'deck-item-row deck-smartlink-row';
-    smartlinkRow.innerHTML = `
-      <div class="deck-meta-info">
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <span class="deck-format-name">High-Speed Direct Server</span>
-          <span class="smartlink-speed-badge">
-            <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
-            Ultra Fast
-          </span>
-        </div>
-        <span class="deck-format-sub">Direct Cloud CDN • Max Bandwidth • Instant</span>
-      </div>
-      <a href="${window.SaveManagerSponsors.smartlinkFastServer || window.SaveManagerSponsors.smartlinkUrl}" 
-         class="tactile-download-link smartlink-btn"
-         target="_blank"
-         rel="noopener noreferrer">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-          <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
-        </svg>
-        <span>Fast Save</span>
-      </a>
-    `;
-    const smartlinkBtn = smartlinkRow.querySelector('.smartlink-btn');
-    if (smartlinkBtn) {
-      smartlinkBtn.addEventListener('click', () => {
-        showToast('Connecting to high-speed mirror...', 'info');
-      });
-    }
-    DOM.downloadOptionsGrid.appendChild(smartlinkRow);
-
-    // 2. Standard Media Formats
-    options.forEach((opt) => {
+    grid.replaceChildren();
+    for (const opt of groups[type]) {
       const row = document.createElement('div');
       row.className = 'deck-item-row';
+      row.innerHTML = '<div class="deck-meta-info"><span class="deck-format-name"></span><span class="deck-format-sub"></span></div>' +
+        '<a class="tactile-download-link">' + symbol('arrow_down_to_line') + '<span>Save</span></a>';
 
-      const cleanFilename = `${media.platform || 'video'}_${media.id || 'media'}_${opt.quality || 'hd'}.${opt.format || 'mp4'}`.replace(/\s+/g, '_');
-      const proxyUrl = opt.proxyUrl || (opt.url && opt.url.includes('/mux?') ? opt.url : `/api/proxy?url=${encodeURIComponent(opt.url)}&filename=${encodeURIComponent(cleanFilename)}`);
-
-      row.innerHTML = `
-        <div class="deck-meta-info">
-          <span class="deck-format-name">${opt.label}</span>
-          <span class="deck-format-sub">${opt.quality} • ${opt.sizeEstimate || 'Ready'}</span>
-        </div>
-        <a href="${proxyUrl}" 
-           download="${cleanFilename}" 
-           class="tactile-download-link"
-           target="_blank"
-           rel="noopener">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-            <polyline points="7 10 12 15 17 10"></polyline>
-            <line x1="12" y1="15" x2="12" y2="3"></line>
-          </svg>
-          <span>Save</span>
-        </a>
-      `;
-
-      const link = row.querySelector('.tactile-download-link');
-      if (link) {
-        link.addEventListener('click', () => {
-          showToast('Starting file download...', 'success');
-          // Trigger Adsterra Smartlink 2 in background tab with 30s session cooldown
-          triggerSmartlink(false, window.SaveManagerSponsors.smartlinkDownloadTrigger);
+      const name = type === 'audio' ? 'Audio Only' : opt.label || formats[type][0];
+      const details = [opt.format?.toUpperCase(), opt.quality, opt.sizeEstimate]
+        .filter(value => value && !name.toLowerCase().includes(String(value).toLowerCase())).join(' · ');
+      row.querySelector('.deck-format-name').textContent = name;
+      row.querySelector('.deck-format-sub').textContent = details;
+      const link = row.querySelector('a');
+      const filename = opt.filename || [media.platform, media.id, type].join('_') + '.' + opt.format;
+      const proxy = opt.proxyUrl || (/\/(mux|audio)\?/.test(opt.url) ? opt.url
+        : '/api/proxy?' + new URLSearchParams({url: opt.url, filename}));
+      if (!/^(https?:\/\/|\/api\/proxy\?)/i.test(proxy)) continue;
+      link.href = proxy;
+      link.download = filename;
+      link.setAttribute('aria-label', 'Save ' + name + ' ' + details);
+      if (type === 'audio') {
+        link.addEventListener('click', event => {
+          event.preventDefault();
+          saveAudio(link, media);
         });
       }
-
-      DOM.downloadOptionsGrid.appendChild(row);
-    });
+      grid.appendChild(row);
+    }
   }
 
-  // Populate URL in input if present
-  if (DOM.urlInput && (media.url || media.originalUrl)) {
-    DOM.urlInput.value = media.url || media.originalUrl;
+  for (const [type, [label, icon]] of Object.entries(formats)) {
+    if (!groups[type]?.length) continue;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.type = type;
+    button.setAttribute('aria-controls', grid.id);
+    button.innerHTML = symbol(icon);
+    button.append(label);
+    button.addEventListener('click', () => select(type));
+    controls.appendChild(button);
+  }
+  if (controls.firstElementChild) select(controls.firstElementChild.dataset.type);
+  else DOM.downloadStatus.textContent = 'No current formats. Extract this link again.';
+}
+
+function renderMediaResult(result, index = 0, navigating = false) {
+  const items = result.items || [];
+  const media = items.length ? { ...items[index], originalUrl: result.originalUrl } : result;
+  const picker = document.getElementById('itemPicker');
+  picker.hidden = items.length < 2;
+  if (!picker.hidden) {
+    document.getElementById('itemPosition').textContent = 'Item ' + (index + 1) + ' of ' + items.length;
+    const previous = document.getElementById('prevItem');
+    const next = document.getElementById('nextItem');
+    previous.disabled = index === 0;
+    next.disabled = index === items.length - 1;
+    previous.onclick = () => renderMediaResult(result, index - 1, true);
+    next.onclick = () => renderMediaResult(result, index + 1, true);
+  }
+  AppState.currentMedia = media;
+  DOM.resPlatformName.textContent = (media.platform || 'Media').toUpperCase();
+  DOM.resMediaAuthor.textContent = media.author || '';
+  DOM.resMediaTitle.textContent = media.title || 'Media';
+  DOM.previewVideo.pause();
+  DOM.previewVideo.removeAttribute('src');
+  DOM.previewVideo.poster = media.thumbnail || '';
+  DOM.previewVideo.style.display = media.videoUrl ? 'block' : 'none';
+  if (media.videoUrl) DOM.previewVideo.src = media.videoUrl;
+  if (media.thumbnail) DOM.previewImage.src = media.thumbnail;
+  DOM.previewImage.style.display = !media.videoUrl && media.thumbnail ? 'block' : 'none';
+  DOM.previewVideo.parentElement.hidden = !media.videoUrl && !media.thumbnail;
+  DOM.mediaDurationBadge.hidden = !media.duration;
+  if (media.duration) {
+    const seconds = Math.floor(media.duration);
+    DOM.mediaDurationBadge.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+  }
+  renderDownloadOptions(media);
+  DOM.copyShareLinkBtn.style.display = media.originalUrl ? 'inline-flex' : 'none';
+  if (media.originalUrl) {
+    DOM.urlInput.value = media.originalUrl;
     updateUrlDetectionUI();
   }
-
-  // Hide loading & error states
-  if (DOM.loadingCard) DOM.loadingCard.style.display = 'none';
-  if (DOM.errorBanner) DOM.errorBanner.style.display = 'none';
-
-  resultSec.style.display = 'block';
-  resultSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  hideError();
+  DOM.loadingCard.style.display = 'none';
+  DOM.resultSection.style.display = 'block';
+  if (navigating) return;
+  DOM.resMediaTitle.focus({ preventScroll: true });
+  DOM.resultSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-// Media Play Trigger
-if (DOM.playOverlayBtn && DOM.previewVideo) {
-  DOM.playOverlayBtn.addEventListener('click', () => {
-    if (DOM.previewVideo.paused) {
-      DOM.previewVideo.play();
-      DOM.playOverlayBtn.style.display = 'none';
-    } else {
-      DOM.previewVideo.pause();
-      DOM.playOverlayBtn.style.display = 'flex';
-    }
-  });
-
-  DOM.previewVideo.addEventListener('play', () => {
-    DOM.playOverlayBtn.style.display = 'none';
-  });
-
-  DOM.previewVideo.addEventListener('pause', () => {
-    DOM.playOverlayBtn.style.display = 'flex';
-  });
-}
-
-// Copy Direct URL
-if (DOM.copyShareLinkBtn) {
-  DOM.copyShareLinkBtn.addEventListener('click', () => {
-    if (AppState.currentMedia && AppState.currentMedia.videoUrl) {
-      navigator.clipboard.writeText(AppState.currentMedia.videoUrl)
-        .then(() => showToast('Direct CDN stream URL copied', 'success'))
-        .catch(() => showToast('Could not copy link', 'error'));
-    }
-  });
-}
+DOM.copyShareLinkBtn?.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(AppState.currentMedia.originalUrl);
+    showToast('Original link copied', 'success');
+  } catch {
+    showToast('Could not copy link', 'error');
+  }
+});
 
 // Reset
 if (DOM.resetBtn) {
   DOM.resetBtn.addEventListener('click', () => {
-    if (DOM.resultSection) DOM.resultSection.style.display = 'none';
+    DOM.previewVideo.pause();
+    AppState.currentMedia = null;
+    DOM.resultSection.style.display = 'none';
     if (DOM.urlInput) {
       DOM.urlInput.value = '';
       updateUrlDetectionUI();
@@ -488,9 +488,21 @@ if (DOM.resetBtn) {
 }
 
 // History in LocalStorage
+// Keep existing preferences and results when upgrading on the same origin.
+for (const key of ['theme', 'history']) {
+  try {
+    const oldKey = 'savemanager_' + key;
+    const value = localStorage.getItem(oldKey);
+    if (value !== null) {
+      if (localStorage.getItem('clipharbor_' + key) === null) localStorage.setItem('clipharbor_' + key, value);
+      localStorage.removeItem(oldKey);
+    }
+  } catch { /* Storage may be disabled. */ }
+}
+
 function loadHistory() {
   try {
-    const raw = localStorage.getItem('savemanager_history');
+    const raw = localStorage.getItem('clipharbor_history');
     AppState.history = raw ? JSON.parse(raw) : [];
     updateHistoryUI();
   } catch (e) {
@@ -506,14 +518,17 @@ function saveToHistory(media) {
     title: media.title,
     author: media.author,
     thumbnail: media.thumbnail,
+    originalUrl: media.originalUrl,
+    duration: media.duration,
     videoUrl: media.videoUrl,
+    items: media.items,
     downloadOptions: media.downloadOptions,
     timestamp: Date.now()
   };
 
   AppState.history = [item, ...AppState.history.filter(h => h.id !== item.id)].slice(0, 20);
   try {
-    localStorage.setItem('savemanager_history', JSON.stringify(AppState.history));
+    localStorage.setItem('clipharbor_history', JSON.stringify(AppState.history));
   } catch (e) {}
   updateHistoryUI();
 }
@@ -528,7 +543,7 @@ function updateHistoryUI() {
   if (AppState.history.length === 0) {
     historyList.innerHTML = `
       <div style="text-align: center; padding: 40px 10px; color: var(--text-dim); font-size: 0.85rem;">
-        No saved media in vault.
+        No recent downloads.
       </div>
     `;
     return;
@@ -540,13 +555,16 @@ function updateHistoryUI() {
     el.className = 'history-item-card';
     el.style.cursor = 'pointer';
     el.innerHTML = `
-      <img src="${item.thumbnail || 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=100&q=70'}" alt="" class="history-thumb">
+      <img alt="" class="history-thumb">
       <div class="history-info">
-        <div class="history-item-title">${item.title}</div>
-        <div class="history-item-sub">${(item.platform || 'MEDIA').toUpperCase()} • ${item.author || '@creator'}</div>
+        <div class="history-item-title"></div>
+        <div class="history-item-sub"></div>
       </div>
       <button type="button" class="tactile-btn" style="padding: 4px 8px; font-size: 0.72rem;">Load</button>
     `;
+    el.querySelector('img').src = item.thumbnail || '/assets/icon-192.png';
+    el.querySelector('.history-item-title').textContent = item.title;
+    el.querySelector('.history-item-sub').textContent = (item.platform || 'MEDIA').toUpperCase() + ' • ' + (item.author || 'Creator');
 
     const handleLoad = (e) => {
       if (e) e.stopPropagation();
@@ -556,7 +574,7 @@ function updateHistoryUI() {
         toggleHistoryDrawer(false);
         showToast(`Loaded "${(item.title || 'media').slice(0, 28)}..."`, 'info');
       } else {
-        sessionStorage.setItem('savemanager_pending_media', JSON.stringify(item));
+        sessionStorage.setItem('clipharbor_pending_media', JSON.stringify(item));
         window.location.href = '/';
       }
     };
@@ -575,6 +593,7 @@ function toggleHistoryDrawer(open) {
   if (!drawer || !backdrop) return;
   const isOpen = open !== undefined ? open : !drawer.classList.contains('is-open');
   drawer.classList.toggle('is-open', isOpen);
+  drawer.setAttribute('aria-hidden', String(!isOpen));
   backdrop.classList.toggle('is-open', isOpen);
   document.body.style.overflow = isOpen ? 'hidden' : '';
 }
@@ -602,143 +621,51 @@ function setupHistoryListeners() {
     clearBtn.addEventListener('click', () => {
       AppState.history = [];
       try {
-        localStorage.removeItem('savemanager_history');
+        localStorage.removeItem('clipharbor_history');
       } catch (e) {}
       updateHistoryUI();
-      showToast('Vault cleared', 'info');
+      showToast('History cleared', 'info');
     });
   }
 }
 
-setupHistoryListeners();
-
-// Immediately initialize theme on script evaluation
-initTheme();
-
-// Theme Manager (Dark / Light)
+// Only animate changes requested by the user. The head script sets the initial palette.
 function initTheme() {
-  const savedTheme = localStorage.getItem('savemanager_theme') || 'dark';
-  applyTheme(savedTheme);
-
-  const themeToggleBtn = document.getElementById('themeToggleBtn');
-  if (themeToggleBtn && !themeToggleBtn.dataset.themeBound) {
-    themeToggleBtn.dataset.themeBound = 'true';
-    themeToggleBtn.addEventListener('click', (e) => {
-      e.preventDefault();
-      const current = document.documentElement.getAttribute('data-theme') || 'dark';
-      const nextTheme = current === 'dark' ? 'light' : 'dark';
-      applyTheme(nextTheme);
-      showToast(`Switched to ${nextTheme} theme`);
-    });
+  const root = document.documentElement;
+  const button = document.getElementById('themeToggleBtn');
+  if (!button) return;
+  function setTheme(theme) {
+    root.dataset.theme = theme;
+    const next = theme === 'dark' ? 'light' : 'dark';
+    button.title = 'Switch to ' + next + ' mode';
+    button.setAttribute('aria-label', button.title);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#181818' : '#fafaf9');
   }
+  setTheme(root.dataset.theme === 'light' ? 'light' : 'dark');
+  let timer;
+  button.addEventListener('click', () => {
+    const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    root.classList.add('switching');
+    setTheme(theme);
+    clearTimeout(timer);
+    timer = setTimeout(() => root.classList.remove('switching'), 300);
+    try { localStorage.setItem('clipharbor_theme', theme); } catch {}
+  });
 }
 
-function applyTheme(theme) {
-  document.documentElement.setAttribute('data-theme', theme);
-  localStorage.setItem('savemanager_theme', theme);
-
-  const themeToggleBtn = document.getElementById('themeToggleBtn');
-  if (!themeToggleBtn) return;
-
-  if (theme === 'dark') {
-    themeToggleBtn.innerHTML = `
-      <svg class="theme-icon moon-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-      </svg>
-    `;
-    themeToggleBtn.title = "Dark theme active";
-  } else {
-    themeToggleBtn.innerHTML = `
-      <svg class="theme-icon sun-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="5"></circle>
-        <line x1="12" y1="1" x2="12" y2="3"></line>
-        <line x1="12" y1="21" x2="12" y2="23"></line>
-        <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
-        <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
-        <line x1="1" y1="12" x2="3" y2="12"></line>
-        <line x1="21" y1="12" x2="23" y2="12"></line>
-        <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
-        <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
-      </svg>
-    `;
-    themeToggleBtn.title = "Light theme active";
-  }
-}
-
-// Legal Modal System
-window.showLegalModal = function(type) {
-  const contentMap = {
-    terms: {
-      title: 'Terms of Service',
-      body: `
-        <h4>1. Acceptance of Terms</h4>
-        <p>By accessing and using SaveManager, you confirm that you have read, understood, and agreed to be legally bound by these Terms of Service. If you do not agree, discontinue use immediately.</p>
-        <h4>2. Personal & Archival Use</h4>
-        <p>SaveManager is provided strictly for personal backup, offline research, and fair-use archiving of publicly accessible social media content. Commercial exploitation, piracy, or distribution of downloaded materials without copyright holder consent is strictly forbidden.</p>
-        <h4>3. Intellectual Property Rights</h4>
-        <p>All trademarks, logos, and brand symbols displayed belong to their respective corporate owners (Meta Platforms Inc., Pinterest Inc., Alphabet Inc.). SaveManager is an independent open utility and is not affiliated with or endorsed by any social platform.</p>
-        <h4>4. No Hosting / Direct Stream Notice</h4>
-        <p>SaveManager does not operate video repositories, databases, or streaming servers. All media items are parsed transiently from official public content delivery networks (CDNs) directly to the end user's device.</p>
-        <h4>5. Limitation of Liability</h4>
-        <p>The service is provided "as is" without warranty of any kind. SaveManager shall not be held liable for any copyright infringement or misuse committed by users of this utility.</p>
-      `
-    },
-    privacy: {
-      title: 'Privacy Policy',
-      body: `
-        <h4>1. Zero-Log Personal Data Policy</h4>
-        <p>SaveManager does not require accounts, logins, phone numbers, or credit cards. We never log or record personal identifying information.</p>
-        <h4>2. Local Storage Usage</h4>
-        <p>The "Media Vault" (Recent Downloads) stores your processed video metadata exclusively on your local device via HTML5 <code>localStorage</code>. This data never touches our servers and can be wiped anytime with the "Clear" button.</p>
-        <h4>3. Analytics & Advertising Cookies</h4>
-        <p>To keep SaveManager 100% free, we partner with reputable third-party advertising networks (e.g. Google AdSense). These partners may use cookies to serve non-intrusive contextual advertisements.</p>
-        <h4>4. Ephemeral Processing</h4>
-        <p>When you request a download, our serverless edge functions process the public media stream transiently in memory to inject native attachment headers. No media streams or client IP logs are permanently stored.</p>
-        <h4>5. Contact Us</h4>
-        <p>For privacy inquiries or technical concerns, email our team at <strong>privacy@savemanager.app</strong>.</p>
-      `
-    },
-    disclaimer: {
-      title: 'DMCA Takedown & Disclaimer',
-      body: `
-        <h4>1. DMCA Notice & Compliance</h4>
-        <p>SaveManager respects copyright laws and complies with the Digital Millennium Copyright Act (16 U.S.C. § 512). As an algorithmic parser and streaming proxy, SaveManager does not host or duplicate any media files.</p>
-        <h4>2. Third-Party Hosting Disclaimer</h4>
-        <p>All video and audio files extracted through this tool remain hosted on the official servers and content delivery networks of Instagram, Facebook, Pinterest, and YouTube. Removing a video from the host network automatically renders it inaccessible via SaveManager.</p>
-        <h4>3. DMCA Takedown Contact</h4>
-        <p>If you are a copyright owner or authorized representative seeking to restrict access to a specific URL pattern, submit a written notice to <strong>dmca@savemanager.app</strong> containing the exact URL and proof of authorized representation.</p>
-      `
-    }
-  };
-
-  const selected = contentMap[type] || contentMap.terms;
-  const modalBackdrop = document.getElementById('legalModalBackdrop');
-  const modalTitle = document.getElementById('legalModalTitle');
-  const modalContent = document.getElementById('legalModalContent');
-  const modalClose = document.getElementById('legalModalClose');
-  const modalOk = document.getElementById('legalModalOkBtn');
-
-  if (modalTitle) modalTitle.textContent = selected.title;
-  if (modalContent) modalContent.innerHTML = selected.body;
-  if (modalBackdrop) modalBackdrop.style.display = 'flex';
-
-  const closeModal = () => {
-    if (modalBackdrop) modalBackdrop.style.display = 'none';
-  };
-
-  if (modalClose) modalClose.onclick = closeModal;
-  if (modalOk) modalOk.onclick = closeModal;
-  if (modalBackdrop) {
-    modalBackdrop.onclick = (e) => {
-      if (e.target === modalBackdrop) closeModal();
-    };
-  }
-};
+// Compose locally. Only the visitor's mail app can send the message.
+document.getElementById('contactForm')?.addEventListener('submit', event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const data = new FormData(form);
+  const subject = encodeURIComponent('ClipHarbor — ' + data.get('subject'));
+  const body = encodeURIComponent(data.get('body'));
+  window.location.href = form.action + '?subject=' + subject + '&body=' + body;
+});
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
-    const modalBackdrop = document.getElementById('legalModalBackdrop');
-    if (modalBackdrop) modalBackdrop.style.display = 'none';
+    if (DOM.historyDrawer?.classList.contains('is-open')) toggleHistoryDrawer(false);
   }
 });
 
@@ -781,6 +708,7 @@ document.addEventListener('DOMContentLoaded', () => {
     sampleTokens.forEach(token => {
       token.addEventListener('click', () => {
         if (DOM.urlInput) {
+          switchPlatformTab('auto');
           DOM.urlInput.value = token.getAttribute('data-sample');
           updateUrlDetectionUI();
           handleDownloadSubmit();
@@ -789,14 +717,23 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  const pending = sessionStorage.getItem('savemanager_pending_media');
+  if (DOM.urlInput) {
+    const mode = new URLSearchParams(location.search).get('mode');
+    if (mode === 'post' || mode === 'story') instagramMode(mode);
+    else if (mode === 'youtube') switchPlatformTab('youtube');
+    else if (location.hash.startsWith('#tab-') && document.getElementById(location.hash.slice(1))) {
+      switchPlatformTab(location.hash.slice(5));
+    }
+  }
+
+  const pending = sessionStorage.getItem('clipharbor_pending_media');
   const resultSec = DOM.resultSection || DOM.resultCard || document.getElementById('resultSection');
   if (pending && resultSec) {
-    sessionStorage.removeItem('savemanager_pending_media');
+    sessionStorage.removeItem('clipharbor_pending_media');
     try {
       const media = JSON.parse(pending);
       renderMediaResult(media);
-      showToast(`Loaded "${(media.title || 'media').slice(0, 25)}" from Vault`, 'info');
+      showToast(`Loaded "${(media.title || 'media').slice(0, 25)}" from history`, 'info');
     } catch (e) {}
   }
 
@@ -880,7 +817,7 @@ function setupPWAController() {
       headerInstallBtn.style.display = 'inline-flex';
     }
 
-    const dismissed = sessionStorage.getItem('allinone_pwa_dismissed');
+    const dismissed = sessionStorage.getItem('clipharbor_pwa_dismissed');
     if (!dismissed && banner) {
       setTimeout(() => {
         banner.style.display = 'block';
@@ -918,17 +855,17 @@ function setupPWAController() {
   if (bannerDismissBtn) {
     bannerDismissBtn.addEventListener('click', () => {
       if (banner) banner.style.display = 'none';
-      sessionStorage.setItem('allinone_pwa_dismissed', '1');
+      sessionStorage.setItem('clipharbor_pwa_dismissed', '1');
     });
   }
 
   // On iOS Safari, show the install triggers after a short delay if not dismissed
-  if ((isIOSSafari || isIOS) && !sessionStorage.getItem('allinone_pwa_dismissed')) {
+  if ((isIOSSafari || isIOS) && !sessionStorage.getItem('clipharbor_pwa_dismissed')) {
     if (headerInstallBtn) {
       headerInstallBtn.style.display = 'inline-flex';
     }
     setTimeout(() => {
-      if (banner && !sessionStorage.getItem('allinone_pwa_dismissed')) {
+      if (banner && !sessionStorage.getItem('clipharbor_pwa_dismissed')) {
         banner.style.display = 'block';
       }
     }, 3000);
@@ -936,9 +873,9 @@ function setupPWAController() {
 
   // App Installed Event
   window.addEventListener('appinstalled', () => {
-    console.log('[PWA] AllInOne was successfully installed.');
+    console.log('[PWA] ClipHarbor was successfully installed.');
     if (banner) banner.style.display = 'none';
     if (headerInstallBtn) headerInstallBtn.style.display = 'none';
-    showToast('AllInOne Video Downloader installed! Added to home screen.', 'success');
+    showToast('ClipHarbor installed.', 'success');
   });
 }

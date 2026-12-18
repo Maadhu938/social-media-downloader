@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('clipharbor_theme') || localStorage.getItem('savemanager_theme') || 'dark'; } catch {}</script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>How to save an Instagram carousel in order | ClipHarbor</title>
+  <meta name="description" content="Keep the photos, videos and sequence of a multi-part post together.">
+  <link rel="canonical" href="https://reel.savemanager.site/blog/save-instagram-carousel-photos-videos">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="How to save an Instagram carousel in order">
+  <meta property="og:image" content="https://reel.savemanager.site/images/carousel.webp">
+  <meta property="og:url" content="https://reel.savemanager.site/blog/save-instagram-carousel-photos-videos">
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" href="/assets/icon-32.png" type="image/png" sizes="32x32">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/touch-icon.png">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="/style.css">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "How to save an Instagram carousel in order", "description": "Keep the photos, videos and sequence of a multi-part post together.", "image": "https://reel.savemanager.site/images/carousel.webp", "datePublished": "2026-12-18", "mainEntityOfPage": "https://reel.savemanager.site/blog/save-instagram-carousel-photos-videos", "author": {"@type": "Organization", "name": "ClipHarbor"}}</script>
+</head>
+
+<body>
+
+  <!-- Header -->
+  <header class="app-header">
+    <div class="header-inner container">
+      <a href="/" class="brand" id="logoLink"><img class="symbol" src="/favicon.svg" width="34" height="34" alt="">ClipHarbor</a>
+      <nav class="nav-cluster" aria-label="Main">
+        <a href="/" class="nav-link">Downloader</a>
+        <a href="/blog" class="nav-link">Blog</a>
+        <a href="/about" class="nav-link">About</a>
+        <a href="/contact" class="nav-link">Contact</a>
+      </nav>
+      <div class="action-cluster">
+
+        <button type="button" class="theme-icon-btn" id="themeToggleBtn" aria-label="Switch theme"><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#sun_max_fill"/></svg><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#moon_fill"/></svg></button>
+        <button type="button" class="tactile-btn header-btn" id="historyToggleBtn" aria-label="Media history">
+          <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#gobackward"/></svg><span class="btn-label-text">History</span><span class="history-pill" id="historyCount">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="content-page container">
+    <article class="article-post-header">
+      <nav class="breadcrumb-nav"><a href="/blog">All guides</a> / Instagram</nav>
+      <h1 class="article-post-title">How to save an Instagram carousel in order</h1>
+      <p class="article-post-meta">18 December 2026 · ClipHarbor</p>
+      <img class="article-art" alt="Three overlapping prints of a coastal village, a sailboat and a sunset" src="/images/carousel.webp" width="1672" height="941">
+      <div class="prose-card">
+        <p>Imagine a four-slide recipe. The first photo shows the finished dish, a short video shows how to fold the dough, and the last two photos list the ingredients. Saving the first photo gives you a beautiful picture of dinner and very little help making it.</p>
+        <h2>Start with the post link</h2>
+        <p>Open the carousel and use its share menu to copy the link. A direct post link contains <code>/p/</code> followed by a short code. A profile address points to the creator’s page, and an image address from a browser tab may point to a single preview.</p>
+        <p>In the downloader, select <strong>Instagram post</strong>, paste the link and tap <strong>Extract</strong>. Look for a counter above the format buttons. The arrows move between the items Instagram made available.</p>
+        <h2>Save each slide in sequence</h2>
+        <p>For the recipe, save the first slide as an image, move forward once and choose Video for the folding demonstration. Use Audio Only if you want a separate copy of the narration. The last two slides should offer Image again.</p>
+        <p>If you plan to share your own files across devices, give them short names like <code>01-dish</code>, <code>02-fold</code> and <code>03-ingredients</code>. Keep the file extensions. The leading zero keeps slide 10 after slide 09 when you sort by name.</p>
+        <h2>Check the count before you leave</h2>
+        <p>Compare the saved files with the original post. Instagram sometimes returns only a cover or only the video slides. If an item is missing, copy the post link again and retry. For your own work, keep the originals from your camera or editing app as your master copies.</p>
+        <p><a href="/?mode=post">Open the downloader</a></p>
+      </div>
+    </article>
+  </main>
+
+  <!-- Footer -->
+  <footer class="app-footer">
+    <div class="container footer-inner">
+      <strong>© 2026 ClipHarbor</strong>
+      <a href="/blog">Blog</a><a href="/about">About</a><a href="/contact">Contact</a>
+      <a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/dmca">Copyright</a>
+    </div>
+  </footer>
+
+  <!-- History drawer -->
+  <aside class="history-drawer" id="historyDrawer" aria-hidden="true">
+    <div class="history-drawer-header">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#clock"/></svg>
+        <h3 style="font-family: var(--font-display); font-size: 1.1rem; font-weight: 700;">History</h3>
+      </div>
+      <div style="display: flex; gap: 8px;">
+        <button type="button" class="tactile-btn" id="clearHistoryBtn"
+          style="padding: 4px 10px; font-size: 0.76rem;">Clear</button>
+        <button type="button" id="historyCloseBtn" aria-label="Close history"
+          style="background: none; border: none; color: var(--text-mid); font-size: 1.4rem; cursor: pointer;"><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#xmark"/></svg></button>
+      </div>
+    </div>
+    <div class="history-list" id="historyList"></div>
+  </aside>
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="/app.js"></script>
+</body>
+
+</html>

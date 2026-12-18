@@ -1,14 +1,14 @@
 {
-  "name": "savemanager",
+  "name": "clipharbor",
   "version": "1.0.0",
-  "description": "SaveManager - Multi-Platform Video Downloader for Instagram Reels, Facebook Videos, Pinterest Videos, and YouTube Videos.",
+  "description": "ClipHarbor - Multi-Platform Video Downloader for Instagram Reels, Facebook Videos, Pinterest Videos, and YouTube Videos.",
   "type": "module",
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js"
   },
   "keywords": [
-    "savemanager",
+    "clipharbor",
     "instagram-reels-downloader",
     "facebook-video-downloader",
     "pinterest-video-downloader",
@@ -16,7 +16,7 @@
     "vercel",
     "video-downloader"
   ],
-  "author": "SaveManager Team",
+  "author": "ClipHarbor",
   "license": "MIT",
   "engines": {
     "node": "24.x"

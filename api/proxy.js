@@ -33,9 +33,16 @@ export default async function handler(req, res) {
   }
 
   try {
-    const targetUrl = decodeURIComponent(url);
-    const downloadFilename = filename ? decodeURIComponent(filename) : 'media.mp4';
-    const isAudio = downloadFilename.endsWith('.mp3') || targetUrl.includes('.mp3');
+    const targetUrl = url;
+    const downloadFilename = filename || 'media.mp4';
+    // req.query is already decoded. Decoding twice corrupts signed CDN URLs.
+    const ext = downloadFilename.split('.').pop().toLowerCase();
+    const audioMime = {
+      mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', opus: 'audio/ogg',
+      ogg: 'audio/ogg', wav: 'audio/wav', flac: 'audio/flac', weba: 'audio/webm',
+      webm: downloadFilename.includes('_audio') ? 'audio/webm' : null
+    }[ext];
+    const isAudio = Boolean(audioMime);
 
     let referer = 'https://www.instagram.com/';
     if (targetUrl.includes('googlevideo.com') || targetUrl.includes('youtube.com')) {
@@ -64,7 +71,12 @@ export default async function handler(req, res) {
       return safeRedirect(res, targetUrl);
     }
 
-    const contentType = mediaRes.headers.get('content-type') || (isAudio ? 'audio/mpeg' : 'video/mp4');
+    const upstreamType = mediaRes.headers.get('content-type');
+    if (isAudio && /^(text\/|application\/json)/i.test(upstreamType)) {
+      await mediaRes.body?.cancel();
+      return res.status(502).json({ detail: 'The audio link expired. Extract the link again.' });
+    }
+    const contentType = audioMime || upstreamType || 'application/octet-stream';
     const contentLength = mediaRes.headers.get('content-length');
 
     res.setHeader('Content-Type', contentType);
@@ -88,7 +100,7 @@ export default async function handler(req, res) {
   } catch (err) {
     console.error('Proxy download error:', err);
     try {
-      return safeRedirect(res, decodeURIComponent(url));
+      return safeRedirect(res, url);
     } catch (e) {
       if (typeof res.status === 'function') {
         return res.status(500).json({ error: 'Failed to stream media download' });

@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('clipharbor_theme') || localStorage.getItem('savemanager_theme') || 'dark'; } catch {}</script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Move a video from your phone to a computer | ClipHarbor</title>
+  <meta name="description" content="Copy the file, check its quality and make sure it plays away from the original device.">
+  <link rel="canonical" href="https://reel.savemanager.site/blog/transfer-video-between-devices">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="Move a video from your phone to a computer">
+  <meta property="og:description" content="Copy the file, check its quality and make sure it plays away from the original device.">
+  <meta property="og:image" content="https://reel.savemanager.site/images/transfer.webp">
+  <meta property="og:url" content="https://reel.savemanager.site/blog/transfer-video-between-devices">
+  <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+  <link rel="icon" href="/assets/icon-32.png" type="image/png" sizes="32x32">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/touch-icon.png">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="stylesheet" href="/style.css">
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Move a video from your phone to a computer", "description": "Copy the file, check its quality and make sure it plays away from the original device.", "image": "https://reel.savemanager.site/images/transfer.webp", "dateModified": "2026-12-18", "mainEntityOfPage": "https://reel.savemanager.site/blog/transfer-video-between-devices"}</script>
+</head>
+
+<body>
+
+  <!-- Header -->
+  <header class="app-header">
+    <div class="header-inner container">
+      <a href="/" class="brand" id="logoLink"><img class="symbol" src="/favicon.svg" width="34" height="34" alt="">ClipHarbor</a>
+      <nav class="nav-cluster" aria-label="Main">
+        <a href="/" class="nav-link">Downloader</a>
+        <a href="/blog" class="nav-link">Blog</a>
+        <a href="/about" class="nav-link">About</a>
+        <a href="/contact" class="nav-link">Contact</a>
+      </nav>
+      <div class="action-cluster">
+
+        <button type="button" class="theme-icon-btn" id="themeToggleBtn" aria-label="Switch theme"><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#sun_max_fill"/></svg><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#moon_fill"/></svg></button>
+        <button type="button" class="tactile-btn header-btn" id="historyToggleBtn" aria-label="Media history">
+          <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#gobackward"/></svg><span class="btn-label-text">History</span><span class="history-pill" id="historyCount">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="content-page container">
+    <article class="article-post-header">
+      <nav class="breadcrumb-nav"><a href="/blog">All guides</a> / Devices</nav>
+      <h1 class="article-post-title">Move a video from your phone to a computer</h1>
+      <p class="article-post-meta">18 December 2026 · ClipHarbor</p>
+      <img class="article-art" alt="A phone and laptop connected by a cable, both displaying the same desert scene." src="/images/transfer.webp" width="1440" height="810">
+      <div class="prose-card">
+        <p>You saved a clip on your phone and now you want to cut it into a project on your laptop. Sending it through a messaging app can change its size or quality. To keep the file you downloaded, start in the folder where you saved it.</p>
+        <h2>Identify the right copy</h2>
+        <p>Open the clip, check the running time and note the filename and size. If you have several versions, rename the one you want before transferring it. Keep the extension, such as <code>.mp4</code>, in place. If you only see a preview in a browser, <a href="/blog/find-downloaded-files">check the download record</a> first.</p>
+        <h2>Pick a transfer method</h2>
+        <p><strong>With a cable.</strong> Use a cable that carries data and unlock the phone. If the phone offers a file transfer mode, select it and browse to Downloads on the computer. Copy the file into a project folder. Some devices expose only the camera library over USB. If the clip is in a separate folder, try the next method.</p>
+        <p><strong>Without a cable.</strong> Select the file in your file manager and share it directly to a nearby device if both devices offer the same sharing feature. You can also put it in a private cloud folder you control, wait for the upload to finish and download a local copy on the computer.</p>
+        <h2>Check the destination before cleaning up</h2>
+        <p>Compare the file sizes in bytes and play a section near the end. If the computer shows a cloud icon, make the file available offline before leaving. Keep the original on your phone until the copy opens in the app you intend to use.</p>
+      </div>
+    </article>
+  </main>
+
+  <!-- Footer -->
+  <footer class="app-footer">
+    <div class="container footer-inner">
+      <strong>© 2026 ClipHarbor</strong>
+      <a href="/blog">Blog</a><a href="/about">About</a><a href="/contact">Contact</a>
+      <a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/dmca">Copyright</a>
+    </div>
+  </footer>
+
+  <!-- History drawer -->
+  <aside class="history-drawer" id="historyDrawer" aria-hidden="true">
+    <div class="history-drawer-header">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#clock"/></svg>
+        <h3 style="font-family: var(--font-display); font-size: 1.1rem; font-weight: 700;">History</h3>
+      </div>
+      <div style="display: flex; gap: 8px;">
+        <button type="button" class="tactile-btn" id="clearHistoryBtn"
+          style="padding: 4px 10px; font-size: 0.76rem;">Clear</button>
+        <button type="button" id="historyCloseBtn" aria-label="Close history"
+          style="background: none; border: none; color: var(--text-mid); font-size: 1.4rem; cursor: pointer;"><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#xmark"/></svg></button>
+      </div>
+    </div>
+    <div class="history-list" id="historyList"></div>
+  </aside>
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="/app.js"></script>
+</body>
+
+</html>

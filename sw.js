@@ -1,10 +1,10 @@
 /**
- * AllInOne Video Downloader - Service Worker
+ * ClipHarbor - Service Worker
  * Version: 1.0.0
- * Provides robust offline app shell, instant caching, and background sync.
+ * Caches the application shell and same-origin static assets.
  */
 
-const CACHE_NAME = 'allinone-pwa-v1';
+const CACHE_NAME = 'clipharbor-pwa-v1';
 
 const PRECACHE_ASSETS = [
   '/',
@@ -12,9 +12,17 @@ const PRECACHE_ASSETS = [
   '/style.css',
   '/app.js',
   '/manifest.json',
-  '/logo-dark.png',
-  '/logo-light.png',
-  '/logo.jpg'
+  '/assets/figtree-normal.woff2',
+  '/assets/newsreader-italic.woff2',
+  '/assets/newsreader-normal.woff2',
+  '/assets/symbols.svg',
+  '/favicon.svg',
+  '/favicon.ico',
+  '/assets/icon-32.png',
+  '/assets/icon-192.png',
+  '/assets/icon-512.png',
+  '/assets/touch-icon.png',
+  '/assets/maskable-512.png'
 ];
 
 // Install Event - Precache critical App Shell
@@ -64,26 +72,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Bypass third-party ad networks & smartlinks from Service Worker cache
-  if (url.origin !== self.location.origin) {
-    // Allow Google Fonts to be cached for offline typography
-    if (url.hostname.includes('fonts.googleapis.com') || url.hostname.includes('fonts.gstatic.com')) {
-      event.respondWith(
-        caches.open(CACHE_NAME).then((cache) => {
-          return cache.match(req).then((cachedResponse) => {
-            const fetchPromise = fetch(req).then((networkResponse) => {
-              if (networkResponse && networkResponse.status === 200) {
-                cache.put(req, networkResponse.clone());
-              }
-              return networkResponse;
-            }).catch(() => cachedResponse);
-            return cachedResponse || fetchPromise;
-          });
-        })
-      );
-    }
-    return;
-  }
+  if (url.origin !== self.location.origin) return;
 
   // 3. Navigation requests (HTML pages) -> Network First with Offline Cache Fallback
   if (req.mode === 'navigate') {
