@@ -53,6 +53,19 @@ function classify(opt) {
   return /^(jpe?g|webp|png|gif)$/i.test(opt.format) ? 'image' : 'video';
 }
 
+// Strip yt-dlp technical noise so users never see raw extractor errors.
+function sanitizeError(msg) {
+  if (!msg) return 'Failed to process this link.';
+  const cleaned = String(msg)
+    .replace(/No video formats found[^!]*!/i, 'No downloadable formats found for this link.')
+    .replace(/please report this issue[^\.]*/i, '')
+    .replace(/ERROR:\[[^\]]+\]/gi, '')
+    .replace(/yt-dlp[^\.]*\./gi, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return cleaned || 'Failed to process this link.';
+}
+
 export function prepareDownloads(media, platform) {
   if (media.items?.length) {
     media.items = media.items.map(item => prepareDownloads(item, platform));
@@ -226,8 +239,8 @@ export default async function handler(req, res) {
       mediaData = await extractViaMobileApi(ig);
     }
 
-    // Step 2: RapidAPI - try early if key is present, acts as backup when backend is down.
-    // Covers YouTube, TikTok, Twitter, Facebook, and Instagram when mobile API fails.
+    // Step 2: RapidAPI - preferred for YouTube/TikTok/Twitter when backend is unavailable.
+    // Tried before yt-dlp backend so users never see raw yt-dlp errors when RapidAPI works.
     if (!mediaData && process.env.RAPIDAPI_KEY) {
       try {
         const rapidData = await fetchFromRapidApi(url, platform);
@@ -235,7 +248,7 @@ export default async function handler(req, res) {
           mediaData = rapidData;
         }
       } catch (err) {
-        // RapidAPI failed, continue
+        // RapidAPI failed, continue to backend
       }
     }
 
@@ -245,7 +258,7 @@ export default async function handler(req, res) {
       if (ytdlpResult?.data) {
         mediaData = ytdlpResult.data;
       } else if (ytdlpResult?.error) {
-        nativeError = new Error(ytdlpResult.error);
+        nativeError = new Error(sanitizeError(ytdlpResult.error));
         if (ytdlpResult.error.includes('restriction') || ytdlpResult.error.includes('Private')) {
           throw nativeError;
         }
@@ -272,7 +285,7 @@ export default async function handler(req, res) {
             throw new Error(`Platform '${platform}' is not supported.`);
         }
       } catch (err) {
-        if (!nativeError) nativeError = err;
+        if (!nativeError) nativeError = new Error(sanitizeError(err.message));
         console.warn(`Native extraction failed for ${platform}:`, err.message);
       }
     }
@@ -290,7 +303,7 @@ export default async function handler(req, res) {
     return sendJson(500, {
       success: false,
       platform: platform,
-      error: err.message || 'Failed to process video link. Please make sure the video is public and try again.'
+      error: sanitizeError(err.message) || 'Failed to process video link. Please make sure the video is public and try again.'
     });
   }
 }
