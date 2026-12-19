@@ -57,7 +57,9 @@ npm start
 
 For deployment, rebuild both Python services before publishing the frontend. Set `YTDLP_BACKEND_URL` and optionally `YTDLP_BACKEND_URL_2` to their public HTTPS origins in the Vercel environment. Check `/health` on each for FFmpeg and the JavaScript runtime. The API remembers the last working service. If a download fails, the browser can retry `/audio` or `/mux` on the other service.
 
-Auto and the platform tabs use the same provider order. YouTube tries the Render extractors first, then RapidAPI. Instagram starts with its mobile API. Instagram, Facebook, Pinterest, TikTok and X try RapidAPI before Render. A native extractor runs last where available. Set `RAPIDAPI_KEY` on the server to enable RapidAPI. Keep the key out of browser code and source control.
+Auto and the platform tabs use the same provider order. Instagram starts with its mobile API. All platforms then try RapidAPI before Render. A native extractor runs last where available. Set `RAPIDAPI_KEY` on the server to enable RapidAPI. Keep the key out of browser code and source control.
+
+For separate YouTube tracks, the browser can also combine two files chosen by the user. This runs locally using the browser bundle from [MediaBunny 1.66.8](https://www.npmjs.com/package/mediabunny/v/1.66.8) under MPL 2.0. To refresh the vendored file, copy `node_modules/mediabunny/dist/bundles/mediabunny.min.mjs` to `assets/mediabunny-1.66.8.js` and include its license.
 
 Audio Only uses a separate audio stream when available. For combined streams on supported media hosts, FFmpeg extracts an MP3. Silent videos and images have no audio option. Some sources omit track metadata, in which case the audio request may report that no track was found.
 

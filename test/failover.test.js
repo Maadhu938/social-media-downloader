@@ -59,7 +59,7 @@ for (const [name, url] of Object.entries(urls)) {
       assert.equal(result.data.platform,name);
       const route = calls.filter(c => !c.includes('health'));
       assert.deepEqual(route, [...(name === 'instagram' ? ['native','native'] : []),
-        ...(name === 'youtube' ? [] : ['rapid']), 'primary','secondary']);
+        'rapid', ...(name === 'youtube' ? ['rapid'] : []), 'primary','secondary']);
       const track = result.data.downloadOptions.find(o => o.type === 'audio');
       assert.equal(new URL(track.proxyUrl).origin,secondary);
       assert.equal(track.fallbackBackend,primary);
@@ -79,7 +79,7 @@ test('a warm instance switches back when the secondary goes offline', async t =>
   assert.equal(new URL(first.data.previewMuxUrl).origin, secondary);
   online = 'primary';
   const second = await run(urls.youtube, 'youtube');
-  assert.deepEqual(calls, ['primary', 'secondary', 'secondary', 'primary']);
+  assert.deepEqual(calls.filter(c => c !== 'rapid'), ['primary', 'secondary', 'secondary', 'primary']);
   assert.equal(new URL(second.data.previewMuxUrl).origin, primary);
   for (const option of second.data.downloadOptions) {
     assert.equal(new URL(option.proxyUrl).origin, primary);
@@ -105,7 +105,7 @@ test('Instagram can use RapidAPI before yt-dlp in both modes', async t => {
 test('RapidAPI split streams keep the original signature, prefer AVC and AAC and deduplicate DRC tracks', async t => {
   const {calls,run} = await setup(t, source => {
     if (source === 'primary') return rejected();
-    if (source === 'secondary') return Response.json({detail:'Sign in to confirm'}, {status:400});
+    if (source === 'secondary') return Response.json({has_ffmpeg:true});
     return Response.json({medias:[
       {quality:'360p',url:cdn+'itag=243&mime=video%2Fwebm',type:'video'},
       {quality:'360p',url:video,type:'video'},
@@ -129,7 +129,7 @@ test('RapidAPI split streams keep the original signature, prefer AVC and AAC and
     assert.equal(new URL(a.proxyUrl).searchParams.get('url'),audio);
     assert.match(a.alternateUrl,/^\/api\/proxy/);
   }
-  assert.equal(calls.filter(c=>c==='rapid').length,1);
+  assert.deepEqual(calls, ['rapid','primary-health','secondary-health']);
 });
 
 test('early Instagram success selects a healthy audio processor without trying yt-dlp', async t => {
@@ -155,8 +155,8 @@ test('unusable 200 responses cannot prevent the second backend from answering', 
   const {run,calls}=await setup(t,source=>source==='primary'
     ? Response.json({success:true,data:{downloadOptions:[{url:video,type:'video',hasAudio:false}]}})
     : Response.json(sample));
-  assert.ok((await run(urls.youtube,'youtube')).success);
-  assert.deepEqual(calls,['primary','secondary']);
+  assert.ok((await run('https://youtu.be/LpXSjf0qD74','youtube')).success);
+  assert.deepEqual(calls,['rapid','rapid','primary','secondary']);
 });
 
 test('a platform mismatch fails before contacting providers', async t => {

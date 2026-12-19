@@ -256,13 +256,14 @@
               <button type="button" aria-label="Next item" id="nextItem"><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#chevron_right"/></svg></button>
             </div>
             <div class="format-switch" id="formatSwitch" role="group" aria-label="Download type"></div>
+            <p class="download-status" role="status" id="downloadStatus"></p>
+            <div id="deviceSave" hidden></div>
             <details id="desktopSave" hidden>
               <summary>Save with desktop FFmpeg</summary>
               <p>Run <strong>ClipHarbor.cmd</strong> on this PC or follow the <a href="https://github.com/Maadhu938/social-media-downloader#desktop-downloads" target="_blank" rel="noopener noreferrer">setup guide</a>. Keep it open while saving. Allow local network access if prompted.</p>
               <label><input id="useDesktop" type="checkbox"> Use this computer for YouTube downloads</label>
             </details>
             <div class="download-deck-list" id="downloadOptionsGrid" aria-live="polite"></div>
-            <p class="download-status" role="status" id="downloadStatus"></p>
 
             <div class="studio-bottom-actions">
               <button type="button" id="switchPlayer" hidden>Switch player</button>

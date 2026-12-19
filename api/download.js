@@ -219,7 +219,7 @@ async function fetchFromYtDlpBackend(url, platform) {
   return { error, backend: available === undefined ? null : rememberBackend(available) };
 }
 
-// Auto and the named tabs share the same resolver. Only YouTube tries yt-dlp first.
+// Auto and the named tabs share the same resolver.
 async function resolveMedia(url, platform) {
   const videoId = platform === 'youtube' && extractYouTubeId(url);
   if (videoId) url = 'https://www.youtube.com/watch?v=' + videoId;
@@ -240,7 +240,7 @@ async function resolveMedia(url, platform) {
     const media = await prepare(await extractViaMobileApi(ig));
     if (media) return media;
   }
-  const providers = platform === 'youtube' ? ['backend', 'rapid'] : ['rapid', 'backend'];
+  const providers = ['rapid', 'backend'];
   for (const provider of providers) {
     if (provider === 'backend') {
       const result = await fetchFromYtDlpBackend(url, platform);
