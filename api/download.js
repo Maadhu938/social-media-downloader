@@ -44,8 +44,7 @@ function getBackendUrl() {
   return backendUrls[preferredBackend] || backendUrls[0];
 }
 
-// Keep a single const for prepareDownloads which needs a stable reference
-const backendUrl = getBackendUrl();
+// getBackendUrl() returns the currently preferred backend (primary or secondary after failover)
 
 function classify(opt) {
   if (opt.type) return opt.type;
@@ -72,7 +71,7 @@ export function prepareDownloads(media, platform) {
     && !v.url.includes('/mux?') && /(^|\.)(googlevideo\.com|cdninstagram\.com|fbcdn\.net|pinimg\.com|twimg\.com|tiktokcdn(?:-us)?\.com|tiktokv\.com|byteoversea\.com|muscdn\.com)$/i.test(new URL(v.url).hostname));
   if (source && !valid.some(o => o.type === 'audio')) {
     const params = new URLSearchParams({ url: source.url, filename: platform + '_' + (media.id || 'media') + '_audio.mp3' });
-    valid.push({ type: 'audio', label: 'Audio Only', format: 'mp3', url: backendUrl + '/audio?' + params });
+    valid.push({ type: 'audio', label: 'Audio Only', format: 'mp3', url: getBackendUrl() + '/audio?' + params });
   }
 
   media.downloadOptions = valid.map((opt, idx) => {
@@ -83,21 +82,21 @@ export function prepareDownloads(media, platform) {
     let url = new URL(opt.url);
     // Native, legacy and third-party video results must also pass the required audio map.
     if (platform === 'youtube' && opt.type === 'video') {
-      if (url.pathname !== '/mux' || url.hostname !== new URL(backendUrl).hostname) {
+      if (url.pathname !== '/mux' || url.hostname !== new URL(getBackendUrl()).hostname) {
         if (!/(^|\.)googlevideo\.com$/i.test(url.hostname)) return null;
-        url = new URL(backendUrl + '/mux');
+        url = new URL(getBackendUrl() + '/mux');
         url.searchParams.set('video_url', opt.url);
         url.searchParams.set('filename', filename.replace(/\.[^.]+$/, '.mp4'));
       }
-      url = new URL(backendUrl + '/mux' + url.search);
+      url = new URL(getBackendUrl() + '/mux' + url.search);
       url.searchParams.set('require_audio', '1');
       const quality = opt.quality || 'Original';
       return { ...opt, format: 'mp4', hasAudio: true, label: quality + ' Video with sound',
         filename: filename.replace(/\.[^.]+$/, '.mp4'), sizeEstimate: null, url: url.href, proxyUrl: url.href };
     }
-    const processed = /^\/(audio|mux)$/.test(url.pathname) && url.hostname === new URL(backendUrl).hostname;
+    const processed = /^\/(audio|mux)$/.test(url.pathname) && url.hostname === new URL(getBackendUrl()).hostname;
     // Use the configured external scheme, including behind a TLS-terminating proxy.
-    const proxyUrl = processed ? backendUrl + url.pathname + url.search
+    const proxyUrl = processed ? getBackendUrl() + url.pathname + url.search
       : '/api/proxy?' + new URLSearchParams({ url: opt.url, filename });
     return { ...opt, format, label: audio ? 'Audio Only' : opt.label, filename, proxyUrl };
   }).filter(Boolean);
