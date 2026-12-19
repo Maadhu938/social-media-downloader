@@ -60,7 +60,32 @@ def detect_platform(url: str) -> str:
     return "video"
 
 
-def get_ffmpeg_binary() -> str:
+def get_js_runtimes() -> dict:
+    """
+    Build the js_runtimes dict for yt-dlp with explicit binary paths.
+    yt-dlp needs a JS runtime to decrypt YouTube's signature cipher.
+    Checks node and deno in common locations for both Linux (Render/Docker)
+    and Windows (local dev).
+    """
+    candidates = {
+        "node": [
+            "/usr/local/bin/node",   # Docker / Render (copied from node image)
+            "/usr/bin/node",
+            shutil.which("node"),
+        ],
+        "deno": [
+            "/usr/local/bin/deno",
+            "/usr/bin/deno",
+            shutil.which("deno"),
+        ],
+    }
+    runtimes = {}
+    for name, paths in candidates.items():
+        for path in paths:
+            if path and os.path.isfile(path):
+                runtimes[name] = {"path": path}
+                break
+    return runtimes if runtimes else {"deno": {}}  # yt-dlp default fallback
     """Find system ffmpeg or fallback to imageio-ffmpeg static binary"""
     sys_ffmpeg = shutil.which("ffmpeg")
     if sys_ffmpeg:
@@ -158,14 +183,14 @@ def health_check():
     cookie_path = ensure_cookie_file()
     ffmpeg_bin = get_ffmpeg_binary()
     node_bin = shutil.which("node") or shutil.which("deno")
+    js = get_js_runtimes()
     return {
         "status": "online",
         "service": "ClipHarbor yt-dlp Engine",
         "yt_dlp_version": yt_dlp.version.__version__,
         "has_cookies": bool(cookie_path),
         "has_ffmpeg": bool(shutil.which(ffmpeg_bin) or os.path.exists(ffmpeg_bin)),
-        "has_node": bool(node_bin),
-        "node_path": node_bin
+        "js_runtimes": {name: cfg.get("path") for name, cfg in js.items()},
     }
 
 # Only media hosts from supported platforms may be passed to FFmpeg.
@@ -411,7 +436,7 @@ def extract_sync(target_url, base_url):
         'noplaylist': True,
         'playlistend': 20 if platform == 'instagram' else 1,
         'socket_timeout': 15,
-        'js_runtimes': {name: {} for name in ("deno", "node") if shutil.which(name)},
+        'js_runtimes': get_js_runtimes(),
     }
 
     if platform == "instagram":

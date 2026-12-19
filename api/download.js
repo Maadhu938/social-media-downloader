@@ -1,4 +1,4 @@
-/**
+﻿/**
  * ClipHarbor Unified Dispatcher API
  * Automatically detects platform (Instagram, Facebook, Pinterest, YouTube)
  * and resolves video download metadata and streams.
@@ -29,7 +29,23 @@ export function detectPlatform(url) {
   return null;
 }
 
-const backendUrl = (process.env.YTDLP_BACKEND_URL || 'https://savemanager-api.onrender.com').replace(/\/+$/, '');
+// Primary and secondary backend URLs for automatic failover.
+// YTDLP_BACKEND_URL = primary (old Render account)
+// YTDLP_BACKEND_URL_2 = secondary (new Render account)
+// Requests try primary first, fall over to secondary on failure.
+const backendUrls = [
+  (process.env.YTDLP_BACKEND_URL || 'https://savemanager-api.onrender.com').replace(/\/+$/, ''),
+  process.env.YTDLP_BACKEND_URL_2?.replace(/\/+$/, '')
+].filter(Boolean);
+
+let preferredBackend = 0; // tracks which one last worked
+
+function getBackendUrl() {
+  return backendUrls[preferredBackend] || backendUrls[0];
+}
+
+// Keep a single const for prepareDownloads which needs a stable reference
+const backendUrl = getBackendUrl();
 
 function classify(opt) {
   if (opt.type) return opt.type;
@@ -93,24 +109,37 @@ export function prepareDownloads(media, platform) {
 }
 
 async function fetchFromYtDlpBackend(url) {
-  try {
-    const res = await fetch(`${backendUrl}/extract?url=${encodeURIComponent(url)}`, {
-      headers: { 'Accept': 'application/json' },
-      signal: AbortSignal.timeout(45000)
-    });
-    const json = await res.json().catch(() => null);
-    if (res.ok && json && json.success && json.data?.downloadOptions?.length) {
-      return { data: json.data, error: null };
-    }
-    if (typeof json?.detail === 'string') {
-      let detailMsg = json.detail;
-      if (detailMsg.includes("isn't available to everyone") || detailMsg.includes("certain audiences")) {
-        detailMsg = "This Instagram Reel has audience or age restrictions set by the creator, and cannot be downloaded without logging into Instagram.";
+  // Try preferred backend first, then the other one if it fails.
+  const order = preferredBackend === 0
+    ? [0, 1].filter(i => i < backendUrls.length)
+    : [preferredBackend, ...backendUrls.map((_, i) => i).filter(i => i !== preferredBackend)];
+
+  for (const idx of order) {
+    const base = backendUrls[idx];
+    try {
+      const res = await fetch(`${base}/extract?url=${encodeURIComponent(url)}`, {
+        headers: { 'Accept': 'application/json' },
+        signal: AbortSignal.timeout(45000)
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json && json.success && json.data?.downloadOptions?.length) {
+        preferredBackend = idx; // remember this one worked
+        return { data: json.data, error: null };
       }
-      return { data: null, error: detailMsg };
+      if (typeof json?.detail === 'string') {
+        let detailMsg = json.detail;
+        if (detailMsg.includes("isn't available to everyone") || detailMsg.includes("certain audiences")) {
+          detailMsg = "This Instagram Reel has audience or age restrictions set by the creator, and cannot be downloaded without logging into Instagram.";
+        }
+        preferredBackend = idx;
+        return { data: null, error: detailMsg };
+      }
+      // Non-success response — try next backend
+      console.warn(`Backend ${idx} returned non-success, trying next...`);
+    } catch (err) {
+      console.warn(`Backend ${idx} (${base}) unreachable:`, err.message);
+      // Try next backend
     }
-  } catch (err) {
-    console.warn('yt-dlp micro-backend query error:', err.message);
   }
   return { data: null, error: null };
 }
@@ -190,32 +219,46 @@ export default async function handler(req, res) {
     let mediaData = null;
     let nativeError = null;
 
-    // Try the full Instagram post first to preserve mixed carousel order.
+    // Parse Instagram link type upfront for all Instagram URLs
     const ig = platform === 'instagram' ? instagramLink(url) : null;
-    if (platform === 'instagram' && /\/stories\//i.test(url) && !ig) {
-      return sendJson(400, { success: false, error: 'Copy the link to a single Story, including its numeric ID.' });
+
+    // Step 1: Instagram mobile API - works for post, reel, story without any backend
+    if (platform === 'instagram' && ig) {
+      mediaData = await extractViaMobileApi(ig);
     }
-    const preferPost = ig?.kind === 'post' || ig?.kind === 'story';
-    if (preferPost) mediaData = await extractViaMobileApi(ig);
-    const ytdlpResult = mediaData ? null : await fetchFromYtDlpBackend(url);
-    if (ytdlpResult && ytdlpResult.data) {
-      mediaData = ytdlpResult.data;
-    } else if (ytdlpResult && ytdlpResult.error) {
-      if (ig?.kind === 'story') {
-        return sendJson(422, { success: false, error: 'This Story may have expired or require sign-in. Try a current public Story link.' });
-      }
-      nativeError = new Error(ytdlpResult.error);
-      if (ytdlpResult.error.includes('restriction') || ytdlpResult.error.includes('Private')) {
-        throw nativeError;
+
+    // Step 2: RapidAPI - try early if key is present, acts as backup when backend is down.
+    // Covers YouTube, TikTok, Twitter, Facebook, and Instagram when mobile API fails.
+    if (!mediaData && process.env.RAPIDAPI_KEY) {
+      try {
+        const rapidData = await fetchFromRapidApi(url, platform);
+        if (rapidData?.downloadOptions?.length) {
+          mediaData = rapidData;
+        }
+      } catch (err) {
+        // RapidAPI failed, continue
       }
     }
 
-    // 2. Try native platform extractor
+    // Step 3: yt-dlp backend - handles YouTube muxing, TikTok, Twitter, etc.
+    if (!mediaData) {
+      const ytdlpResult = await fetchFromYtDlpBackend(url);
+      if (ytdlpResult?.data) {
+        mediaData = ytdlpResult.data;
+      } else if (ytdlpResult?.error) {
+        nativeError = new Error(ytdlpResult.error);
+        if (ytdlpResult.error.includes('restriction') || ytdlpResult.error.includes('Private')) {
+          throw nativeError;
+        }
+      }
+    }
+
+    // Step 4: Native platform scrapers - last resort
     if (!mediaData) {
       try {
         switch (platform) {
           case 'instagram':
-            mediaData = await getInstagramMedia(url, preferPost);
+            mediaData = await getInstagramMedia(url, Boolean(ig));
             break;
           case 'facebook':
             mediaData = await getFacebookMedia(url);
@@ -231,16 +274,7 @@ export default async function handler(req, res) {
         }
       } catch (err) {
         if (!nativeError) nativeError = err;
-        console.warn(`Native extraction failed for ${platform}, attempting RapidAPI fallback:`, err.message);
-      }
-    }
-
-    // 3. If native failed or returned no streams, attempt RapidAPI fallback
-    if (!mediaData || !mediaData.downloadOptions || mediaData.downloadOptions.length === 0) {
-      if (ig?.kind === 'story') throw nativeError;
-      const fallbackData = await fetchFromRapidApi(url, platform);
-      if (fallbackData && fallbackData.downloadOptions && fallbackData.downloadOptions.length > 0) {
-        mediaData = fallbackData;
+        console.warn(`Native extraction failed for ${platform}:`, err.message);
       }
     }
 

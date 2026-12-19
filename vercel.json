@@ -1,5 +1,4 @@
 ﻿{
-  "cleanUrls": false,
   "redirects": [
     {
       "source": "/:path*",

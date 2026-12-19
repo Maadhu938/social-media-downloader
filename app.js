@@ -1,4 +1,4 @@
-function symbol(name) {
+﻿function symbol(name) {
   return '<svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#' + name + '"/></svg>';
 }
 
@@ -257,12 +257,14 @@ async function handleDownloadSubmit(e) {
 
   // Release the on-screen keyboard before scrolling to a result or error.
   DOM.urlInput.blur();
-  if (AppState.instagramMode === 'story' && !/instagram\.com\/stories\/[\w.]+\/\d+/i.test(url)) {
-    showError('Story link needed', 'Copy a link to one Story, including the number after the username.');
+  if (AppState.instagramMode === 'story' && url.includes('instagram.com') &&
+      !/instagram\.com\/stories\//i.test(url)) {
+    showError('Story link needed', 'Copy a link to one active Story from the share menu.');
     return;
   }
-  if (AppState.instagramMode === 'post' && !/instagram\.com\/(?:[\w.]+\/)?p\//i.test(url)) {
-    showError('Post link needed', 'Copy an Instagram post link containing /p/ or choose Auto.');
+  if (AppState.instagramMode === 'post' && url.includes('instagram.com') &&
+      !/instagram\.com\/(?:[\w.]+\/)?(?:p|reel|reels|tv|share)\//i.test(url)) {
+    showError('Post link needed', 'Copy a public post or Reel link, or choose Auto.');
     return;
   }
   hideError();
