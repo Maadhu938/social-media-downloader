@@ -86,6 +86,9 @@ def get_js_runtimes() -> dict:
                 runtimes[name] = {"path": path}
                 break
     return runtimes if runtimes else {"deno": {}}  # yt-dlp default fallback
+
+
+def get_ffmpeg_binary() -> str:
     """Find system ffmpeg or fallback to imageio-ffmpeg static binary"""
     sys_ffmpeg = shutil.which("ffmpeg")
     if sys_ffmpeg:
