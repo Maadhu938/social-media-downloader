@@ -13,7 +13,20 @@ export default async function track(request) {
       +range[2] >= size || +range[2] < +range[1] || +range[2] - +range[1] >= 2097152) {
     return new Response(null, {status:400});
   }
-  const part = await fetch(raw, {redirect:'manual', headers:{Range:range[0]}, signal:AbortSignal.timeout(20000)});
+  const signal = AbortSignal.timeout(20000);
+  let part;
+  for (let hops = 0; hops <= 4; hops++) {
+    part = await fetch(url.href, {redirect:'manual', headers:{Range:range[0]}, signal});
+    if (![301,302,303,307,308].includes(part.status)) break;
+    const next = part.headers.get('location');
+    if (!next || hops === 4) break;
+    await part.body?.cancel();
+    url = new URL(next, url);
+    if (url.protocol !== 'https:' || url.port || url.username || url.password ||
+        !url.hostname.endsWith('.googlevideo.com') || url.pathname !== '/videoplayback') {
+      return new Response(null, {status:502});
+    }
+  }
   const expected = `bytes ${range[1]}-${range[2]}/${size}`;
   const type = part.headers.get('content-type') || '';
   if (part.status !== 206 || part.headers.get('content-range') !== expected || !/^(audio|video)\/(mp4|webm)$/.test(type)) {
