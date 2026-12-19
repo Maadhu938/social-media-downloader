@@ -34,6 +34,8 @@ const DOM = {
   formatSwitch: document.getElementById('formatSwitch'),
   downloadStatus: document.getElementById('downloadStatus'),
   previewVideo: document.getElementById('previewVideoPlayer'),
+  previewAudio: document.getElementById('previewAudioPlayer'),
+  previewSound: document.getElementById('previewSound'),
   previewImage: document.getElementById('previewImage'),
   mediaDurationBadge: document.getElementById('mediaDurationBadge'),
   downloadOptionsGrid: document.getElementById('downloadOptionsGrid'),
@@ -66,7 +68,7 @@ function detectPlatform(url) {
     return null;
   }
   const matches = (...domains) => domains.some(domain => host === domain || host.endsWith('.' + domain));
-  if (matches('instagram.com')) return 'instagram';
+  if (matches('instagram.com', 'ig.me')) return 'instagram';
   if (matches('facebook.com', 'fb.watch', 'fb.com')) return 'facebook';
   if (matches('pin.it') || /(^|\.)pinterest\.(?:com|(?:com?\.)?[a-z]{2})$/.test(host)) return 'pinterest';
   if (matches('youtube.com', 'youtu.be')) return 'youtube';
@@ -138,7 +140,7 @@ window.switchPlatformTab = function(platform) {
 function instagramMode(mode) {
   switchPlatformTab('instagram');
   AppState.instagramMode = mode;
-  DOM.previewVideo.pause();
+  stopPreview();
   DOM.resultSection.style.display = 'none';
   hideError();
   const story = mode === 'story';
@@ -268,7 +270,7 @@ async function handleDownloadSubmit(e) {
     return;
   }
   hideError();
-  DOM.previewVideo.pause();
+  stopPreview();
   DOM.submitBtn.disabled = true;
   AppState.isLoading = true;
   DOM.submitBtn.classList.add('is-loading');
@@ -320,34 +322,203 @@ const formats = {
   image: ['Image', 'photo_fill']
 };
 
-async function saveAudio(link, media) {
+let previewEvents;
+
+function stopPreview() {
+  previewEvents?.abort();
+  for (const player of [DOM.previewVideo, DOM.previewAudio]) {
+    player.onloadedmetadata = player.onerror = null;
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+  }
+  DOM.previewSound.hidden = true;
+}
+
+// Play the two adaptive tracks without downloading and merging an entire movie
+// just to preview it. Both media elements can follow CDN redirects natively.
+function setPreview(media, audioOnly) {
+  stopPreview();
+  previewEvents = new AbortController();
+  const options = { signal: previewEvents.signal };
+  const { previewVideo: video, previewAudio: audio, previewImage: image } = DOM;
+  const split = !audioOnly && media.previewAudioUrl;
+  const showVideo = !audioOnly && media.videoUrl;
+  const showImage = !showVideo && media.thumbnail;
+  video.parentElement.hidden = !(showVideo || showImage || audioOnly);
+  video.style.display = showVideo ? 'block' : 'none';
+  video.poster = media.thumbnail || '';
+  image.style.display = showImage ? 'block' : 'none';
+  if (showImage) image.src = media.thumbnail;
+  DOM.mediaDurationBadge.hidden = !media.duration || !!audioOnly;
+  if (showVideo) video.src = media.videoUrl;
+  audio.hidden = !audioOnly;
+  audio.controls = !!audioOnly;
+  audio.muted = false;
+  audio.volume = 1;
+  if (audioOnly) {
+    const sources = [audioOnly.url];
+    if (audioOnly.proxyUrl && audioOnly.proxyUrl !== audioOnly.url) sources.push(audioOnly.proxyUrl);
+    const alternate = alternateProcessor(audioOnly);
+    if (alternate) sources.push(alternate);
+    audio.src = sources.shift();
+    audio.addEventListener('error', () => {
+      if (sources.length) {
+        audio.src = sources.shift();
+        return;
+      }
+      DOM.downloadStatus.textContent = 'Audio preview unavailable. Try Save or extract a fresh link.';
+    }, options);
+    return;
+  }
+  if (!showVideo) return;
+  if (media.platform !== 'youtube') {
+    // Some hosts return several qualities, one of which can already be stale.
+    const alternatives = (media.downloadOptions || []).filter(o =>
+      downloadType(o) === 'video' && o.url !== media.videoUrl && !o.url.includes('/mux?'));
+    video.addEventListener('error', () => {
+      const next = alternatives.shift();
+      if (next) video.src = next.url;
+      else DOM.downloadStatus.textContent = 'Preview unavailable. Try another format or refresh the link.';
+    }, options);
+    return;
+  }
+  function fallback() {
+    if (options.signal.aborted || !media.previewMuxUrl) return;
+    previewEvents.abort();
+    audio.pause();
+    DOM.previewSound.hidden = true;
+    DOM.downloadStatus.textContent = 'Loading a short preview with sound…';
+    const processor = media.downloadOptions.find(o => o.proxyUrl + '&preview=1' === media.previewMuxUrl);
+    let alternate = alternateProcessor(processor);
+    video.src = media.previewMuxUrl;
+    video.onloadedmetadata = () => {
+      DOM.downloadStatus.textContent = 'Short preview. Save downloads the full video.';
+    };
+    video.onerror = () => {
+      if (alternate) {
+        video.src = alternate + '&preview=1';
+        alternate = null;
+        video.play().catch(() => {});
+        return;
+      }
+      DOM.downloadStatus.textContent = 'Preview unavailable. Try another format or extract a fresh link.';
+    };
+    video.play().catch(() => {});
+  }
+  video.addEventListener('error', fallback, options);
+  if (!split) return;
+  audio.src = split;
+  audio.preload = 'metadata';
+  DOM.previewSound.hidden = false;
+  const mute = document.getElementById('previewMute');
+  const volume = document.getElementById('previewVolume');
+  volume.value = 1;
+  mute.textContent = 'Mute';
+  mute.addEventListener('click', () => {
+    audio.muted = !audio.muted;
+    mute.textContent = audio.muted ? 'Unmute' : 'Mute';
+  }, options);
+  volume.addEventListener('input', () => {
+    audio.volume = Number(volume.value);
+    audio.muted = false;
+    mute.textContent = 'Mute';
+  }, options);
+  function sync() {
+    if (audio.readyState && Math.abs(video.currentTime - audio.currentTime) > 0.25) {
+      audio.currentTime = video.currentTime;
+    }
+  }
+  function playTogether() {
+    if (video.paused || video.seeking) return;
+    sync();
+    if (audio.paused) audio.play().catch(err => {
+      if (err.name !== 'AbortError') fallback();
+    });
+  }
+  video.addEventListener('play', playTogether, options);
+  video.addEventListener('playing', playTogether, options);
+  video.addEventListener('seeked', playTogether, options);
+  video.addEventListener('timeupdate', () => {
+    if (!video.paused && !video.seeking && !audio.paused) sync();
+  }, options);
+  video.addEventListener('ratechange', () => { audio.playbackRate = video.playbackRate; }, options);
+  for (const event of ['pause', 'waiting', 'seeking', 'ended']) {
+    video.addEventListener(event, () => audio.pause(), options);
+  }
+  audio.addEventListener('error', fallback, options);
+}
+
+function alternateProcessor(opt) {
+  if (!opt?.fallbackBackend || !opt.proxyUrl) return null;
+  const url = new URL(opt.proxyUrl, location.href);
+  if (!['/mux', '/audio'].includes(url.pathname)) return null;
+  return opt.fallbackBackend + url.pathname + url.search;
+}
+
+async function saveMedia(link, media, opt, type) {
   if (link.getAttribute('aria-busy') === 'true') return;
   const caption = link.querySelector('span');
+  const status = message => {
+    if (AppState.currentMedia === media && link.isConnected) DOM.downloadStatus.textContent = message;
+  };
   link.setAttribute('aria-busy', 'true');
-  caption.textContent = 'Preparing…';
-  DOM.downloadStatus.textContent = 'Preparing audio. Longer videos may take a minute.';
+  caption.textContent = 'Saving…';
+  const video = type === 'video';
+  status(video ? 'Preparing video with sound. Keep this page open.' : 'Preparing audio. Keep this page open.');
   try {
-    const response = await fetch(link.href);
-    if (!response.ok) {
-      const error = await response.json().catch(() => null);
-      throw new Error(error?.detail || 'Audio unavailable. Extract the link again.');
+    // Stream large movies straight to disk where the browser supports it.
+    const destination = video && window.showSaveFilePicker
+      ? await window.showSaveFilePicker({ suggestedName: link.download }) : null;
+    let response;
+    const sources = [link.href];
+    const alternate = alternateProcessor(opt);
+    if (alternate) sources.push(alternate);
+    if (opt.alternateUrl) sources.push(opt.alternateUrl);
+    let firstError;
+    for (const url of sources) {
+      try {
+        response = await fetch(url);
+        if (response.status === 422) {
+          const details = await response.json().catch(() => null);
+          return status(details?.detail || 'A required track is missing. Try another format.');
+        }
+        const mime = response.headers.get('content-type') || '';
+        if (!response.ok || !mime.startsWith(type + '/')) {
+          const error = /json/.test(mime) ? await response.json().catch(() => null) : null;
+          throw new Error(error?.detail || 'The source did not return a ' + type + ' file. Try another format.');
+        }
+        break;
+      } catch (err) {
+        firstError ||= err;
+        if (url === sources.at(-1)) throw firstError;
+        status('Trying another download service…');
+      }
     }
-    const file = await response.blob();
-    if (!file.size || /^(video|text)\/|^application\/json/i.test(file.type)) {
-      throw new Error('No audio file was returned. Try a different link.');
+    if (destination) {
+      await response.body.pipeTo(await destination.createWritable());
+    } else {
+      const file = await response.blob();
+      if (!file.size) throw new Error('The file is empty. Extract the link again.');
+      const anchor = document.createElement('a');
+      anchor.href = URL.createObjectURL(file);
+      anchor.download = link.download;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(anchor.href), 60000);
     }
-    const anchor = document.createElement('a');
-    anchor.href = URL.createObjectURL(file);
-    anchor.download = link.download;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    setTimeout(() => URL.revokeObjectURL(anchor.href), 60000);
-    if (AppState.currentMedia === media) DOM.downloadStatus.textContent = 'Audio ready. Check your downloads.';
+    status(destination ? 'Video saved.' : 'File ready. Check your downloads.');
   } catch (err) {
-    if (AppState.currentMedia === media) {
-      DOM.downloadStatus.textContent = err instanceof TypeError
-        ? 'Could not reach the audio service. Please try again.' : err.message;
+    if (err.name === 'AbortError') return status('Save canceled.');
+    status(err instanceof TypeError ? 'Download interrupted. Extract the link again.' : err.message);
+    if (!video && opt.alternateUrl && link.isConnected && AppState.currentMedia === media) {
+      const direct = document.createElement('a');
+      direct.href = opt.url;
+      direct.target = '_blank';
+      direct.rel = 'noopener noreferrer';
+      direct.textContent = 'Open the audio and use your browser’s download menu.';
+      DOM.downloadStatus.append(' ', direct);
     }
   } finally {
     link.removeAttribute('aria-busy');
@@ -373,6 +544,8 @@ function renderDownloadOptions(media) {
     && a.label !== 'Audio Track (Original Sound)' && a.label !== 'Audio Only (MP3/AAC)');
 
   function select(type) {
+    DOM.downloadStatus.textContent = '';
+    if (media.platform === 'youtube') setPreview(media, type === 'audio' ? groups.audio[0] : null);
     for (const button of controls.children) {
       button.setAttribute('aria-pressed', String(button.dataset.type === type));
     }
@@ -396,10 +569,10 @@ function renderDownloadOptions(media) {
       link.href = proxy;
       link.download = filename;
       link.setAttribute('aria-label', 'Save ' + name + ' ' + details);
-      if (type === 'audio') {
+      if (type === 'audio' || (type === 'video' && (media.platform === 'youtube' || link.pathname === '/mux'))) {
         link.addEventListener('click', event => {
           event.preventDefault();
-          saveAudio(link, media);
+          saveMedia(link, media, opt, type);
         });
       }
       grid.appendChild(row);
@@ -418,10 +591,21 @@ function renderDownloadOptions(media) {
     controls.appendChild(button);
   }
   if (controls.firstElementChild) select(controls.firstElementChild.dataset.type);
-  else DOM.downloadStatus.textContent = 'No current formats. Extract this link again.';
+  else {
+    stopPreview();
+    DOM.downloadStatus.textContent = 'No current formats. Extract this link again.';
+  }
 }
 
 function renderMediaResult(result, index = 0, navigating = false) {
+  if (result.timestamp && result.platform === 'youtube' && result.originalUrl && !result.previewMuxUrl &&
+      result.downloadOptions?.some(o => downloadType(o) === 'video')) {
+    switchPlatformTab('youtube');
+    DOM.urlInput.value = result.originalUrl;
+    updateUrlDetectionUI();
+    handleDownloadSubmit();
+    return;
+  }
   const items = result.items || [];
   const media = items.length ? { ...items[index], originalUrl: result.originalUrl } : result;
   const picker = document.getElementById('itemPicker');
@@ -439,15 +623,7 @@ function renderMediaResult(result, index = 0, navigating = false) {
   DOM.resPlatformName.textContent = (media.platform || 'Media').toUpperCase();
   DOM.resMediaAuthor.textContent = media.author || '';
   DOM.resMediaTitle.textContent = media.title || 'Media';
-  DOM.previewVideo.pause();
-  DOM.previewVideo.removeAttribute('src');
-  DOM.previewVideo.poster = media.thumbnail || '';
-  DOM.previewVideo.style.display = media.videoUrl ? 'block' : 'none';
-  if (media.videoUrl) DOM.previewVideo.src = media.videoUrl;
-  if (media.thumbnail) DOM.previewImage.src = media.thumbnail;
-  DOM.previewImage.style.display = !media.videoUrl && media.thumbnail ? 'block' : 'none';
-  DOM.previewVideo.parentElement.hidden = !media.videoUrl && !media.thumbnail;
-  DOM.mediaDurationBadge.hidden = !media.duration;
+  if (media.platform !== 'youtube') setPreview(media);
   if (media.duration) {
     const seconds = Math.floor(media.duration);
     DOM.mediaDurationBadge.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
@@ -478,7 +654,7 @@ DOM.copyShareLinkBtn?.addEventListener('click', async () => {
 // Reset
 if (DOM.resetBtn) {
   DOM.resetBtn.addEventListener('click', () => {
-    DOM.previewVideo.pause();
+    stopPreview();
     AppState.currentMedia = null;
     DOM.resultSection.style.display = 'none';
     if (DOM.urlInput) {
@@ -526,6 +702,8 @@ function saveToHistory(media) {
     originalUrl: media.originalUrl,
     duration: media.duration,
     videoUrl: media.videoUrl,
+    previewAudioUrl: media.previewAudioUrl,
+    previewMuxUrl: media.previewMuxUrl,
     items: media.items,
     downloadOptions: media.downloadOptions,
     timestamp: Date.now()

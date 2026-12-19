@@ -3,14 +3,66 @@
  * Extracts genuine direct streams via YouTube Innertube API and HTML player responses
  */
 
-function extractYouTubeId(url) {
+export function extractYouTubeId(url) {
   try {
-    const regExp = /(?:youtube\.com\/(?:watch\?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([a-zA-Z0-9_-]{11})/i;
-    const match = url.match(regExp);
-    return match ? match[1] : null;
-  } catch (e) {
+    const parsed = new URL(url);
+    const id = parsed.hostname === 'youtu.be' ? parsed.pathname.split('/')[1]
+      : parsed.searchParams.get('v') || parsed.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/)?.[1];
+    return /^[\w-]{11}$/.test(id) ? id : null;
+  } catch {
     return null;
   }
+}
+
+// RapidAPI can return several codecs per resolution and two variants of each
+// soundtrack. Read the signed URL as metadata but never rewrite its signature.
+export function youtubeTracks(options) {
+  const tracks = new Map();
+  const pictures = new Map();
+  const other = [];
+  for (const option of options) {
+    const url = new URL(option.url);
+    if (!/(^|\.)googlevideo\.com$/i.test(url.hostname) || option.type === 'image') {
+      other.push(option);
+      continue;
+    }
+    const q = url.searchParams;
+    const mime = q.get('mime') || '';
+    const itag = q.get('itag');
+    const tags = new URLSearchParams(q.get('xtags') || '');
+    if (mime.startsWith('audio/') || (!mime && option.type === 'audio')) {
+      const format = mime === 'audio/mp4' ? 'm4a' : mime === 'audio/webm' ? 'webm' : option.format;
+      const language = tags.get('lang') || q.get('lang') || option.language || '';
+      const key = [language, tags.get('acont'), format, itag || option.quality || option.url].join('/');
+      const drc = tags.get('drc') === '1';
+      if (tracks.has(key) && drc) continue;
+      const bitrate = parseFloat(option.quality) || 0;
+      tracks.set(key, { ...option, type: 'audio', format, bitrate,
+        quality: [option.quality, language].filter(Boolean).join(' · '),
+        sizeEstimate: q.get('clen') ? (Number(q.get('clen')) / 1048576).toFixed(1) + ' MB' : option.sizeEstimate });
+      continue;
+    }
+
+    const quality = option.quality || option.label || 'Original';
+    // Prefer AVC MP4 over VP9 or AV1 for a given size on phones and older players.
+    const rank = /^(18|22|37|38|133|134|135|136|137|160|264|266)$/.test(itag) ? 2
+      : (mime === 'video/mp4' || (!mime && option.format === 'mp4')) ? 1 : 0;
+    const adaptive = /^(133|134|135|136|137|160|242|243|244|247|248|264|266|271|278|313|394|395|396|397|398|399|400|401)$/.test(itag);
+    const progressive = !adaptive && (option.hasAudio === true || /^(18|22|37|38)$/.test(itag));
+    const silent = adaptive || (!progressive && (option.hasAudio === false || /video only/i.test(option.label)));
+    const score = rank + (progressive ? 4 : 0);
+    if (pictures.has(quality) && pictures.get(quality).score >= score) continue;
+    pictures.set(quality, { option, progressive, silent, score });
+  }
+  const audio = [...tracks.values()].sort((a, b) =>
+    Number(b.format === 'm4a') - Number(a.format === 'm4a') || b.bitrate - a.bitrate);
+  const videos = [];
+  for (const { option, progressive, silent } of pictures.values()) {
+    const pair = !progressive && audio.find(track => track.url !== option.url);
+    if (!pair && silent) continue;
+    videos.push({ ...option, type: 'video', audioUrl: pair?.url, hasAudio: pair ? true : option.hasAudio });
+  }
+  return [...videos, ...other.filter(o => o.type === 'video'), ...audio, ...other.filter(o => o.type !== 'video')];
 }
 
 // Fetch official oEmbed metadata
@@ -141,7 +193,7 @@ async function extractViaWatchPage(videoId) {
   return null;
 }
 
-export async function getYouTubeMedia(url) {
+export async function getYouTubeMedia(url, backendBase = (process.env.YTDLP_BACKEND_URL || 'https://savemanager-api.onrender.com').replace(/\/+$/, '')) {
   const videoId = extractYouTubeId(url);
   if (!videoId) {
     throw new Error('Invalid YouTube link. Please provide a valid YouTube Video or Shorts URL.');
@@ -167,7 +219,6 @@ export async function getYouTubeMedia(url) {
   const thumb = result.thumbnail || highResThumb;
 
   const downloadOptions = [];
-  const backendBase = (process.env.YTDLP_BACKEND_URL || 'https://savemanager-api.onrender.com').replace(/\/+$/, '');
   const audio = result.streams.filter(s => /^audio\/(mp4|webm|mpeg|ogg|aac)\b/i.test(s.mimeType))
     .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
   const videos = result.streams.filter(s => s.mimeType?.startsWith('video/mp4'))
@@ -218,7 +269,7 @@ export async function getYouTubeMedia(url) {
     title: title,
     author: author,
     thumbnail: thumb,
-    videoUrl: preview,
+    videoUrl: downloadOptions.find(o => o.type === 'video')?.url || null,
     downloadOptions: downloadOptions
   };
 }

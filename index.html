@@ -235,6 +235,11 @@
           <div class="media-monitor">
             <video id="previewVideoPlayer" controls playsinline preload="metadata" poster=""
               style="display: none;"></video>
+            <audio id="previewAudioPlayer" aria-label="Audio preview" preload="none" hidden></audio>
+            <div class="preview-sound" id="previewSound" hidden>
+              <button type="button" id="previewMute">Mute</button>
+              <input type="range" id="previewVolume" min="0" max="1" step="0.05" value="1" aria-label="Preview volume">
+            </div>
             <img id="previewImage" src="" alt="Media Cover Preview" style="display: none;">
 
             <span class="hud-tag" id="mediaDurationBadge" hidden></span>

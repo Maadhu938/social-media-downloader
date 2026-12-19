@@ -66,6 +66,10 @@ export default async function handler(req, res) {
       }
     });
 
+    if (isAudio && (!mediaRes.ok || !mediaRes.body)) {
+      await mediaRes.body?.cancel();
+      return res.status(502).json({ detail: 'The audio host refused the download. Try a fresh extraction.' });
+    }
     if (!mediaRes.ok) {
       // If direct proxy fetch fails (e.g. strict hotlink protection), redirect user directly to target
       return safeRedirect(res, targetUrl);
@@ -98,7 +102,8 @@ export default async function handler(req, res) {
       safeRedirect(res, targetUrl);
     }
   } catch (err) {
-    console.error('Proxy download error:', err);
+    console.error('Proxy download error:', err.name);
+    if (filename?.includes('_audio')) return res.status(502).json({ detail: 'The audio service is unavailable.' });
     try {
       return safeRedirect(res, url);
     } catch (e) {

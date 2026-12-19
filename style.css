@@ -206,6 +206,12 @@ h1 em { font: italic 440 1.04em/1 var(--serif); letter-spacing: -.045em; }
 .media-monitor { flex: 0 0 38%; position: relative; border-radius: 15px; background: #111; overflow: hidden; }
 .media-monitor video, .media-monitor img { object-fit: contain; width: 100%; max-height: 370px; }
 .hud-tag { position: absolute; right: 8px; top: 8px; font-size: .85rem; background: #000a; color: white; border-radius: 6px; padding: 2px 6px; }
+.media-monitor audio { display: block; width: 100%; }
+.preview-sound { display: flex; align-items: center; padding: 0 12px; gap: 12px; color: white; }
+.preview-sound button { min-height: 44px; font-size: .95rem; }
+.preview-sound input { min-width: 0; flex: 1; accent-color: #87bdff; }
+.download-status { overflow-wrap: anywhere; }
+.tactile-download-link[aria-busy="true"] { opacity: .7; cursor: progress; }
 .media-inspector { flex: 1; min-width: 0; }
 .inspector-title { font-size: 1.4rem; letter-spacing: -.025em; line-height: 1.26; margin-bottom: 16px; overflow-wrap: anywhere; }
 .format-switch { display: flex; padding: 4px; border-radius: 14px; background: var(--bg-base); }

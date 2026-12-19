@@ -55,7 +55,9 @@ $env:YTDLP_BACKEND_URL = "http://127.0.0.1:8000"
 npm start
 ~~~
 
-For deployment, rebuild the Python service first. Set YTDLP_BACKEND_URL to its public HTTPS origin in the frontend deployment. Without this variable the API uses the configured Render service. The browser contacts the Python service directly for /audio and /mux. Check /health for the installed version, FFmpeg and JavaScript runtime.
+For deployment, rebuild both Python services before publishing the frontend. Set `YTDLP_BACKEND_URL` and optionally `YTDLP_BACKEND_URL_2` to their public HTTPS origins in the Vercel environment. Check `/health` on each for FFmpeg and the JavaScript runtime. The API remembers the last working service. If a download fails, the browser can retry `/audio` or `/mux` on the other service.
+
+Auto and the platform tabs use the same provider order. YouTube tries the Render extractors first, then RapidAPI. Instagram starts with its mobile API. Instagram, Facebook, Pinterest, TikTok and X try RapidAPI before Render. A native extractor runs last where available. Set `RAPIDAPI_KEY` on the server to enable RapidAPI. Keep the key out of browser code and source control.
 
 Audio Only uses a separate audio stream when available. For combined streams on supported media hosts, FFmpeg extracts an MP3. Silent videos and images have no audio option. Some sources omit track metadata, in which case the audio request may report that no track was found.
 

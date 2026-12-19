@@ -19,10 +19,28 @@ function mediaOption(m, idx) {
     label: audio ? 'Audio Only' : image ? 'Image' : m.label || m.quality || 'Video ' + (idx + 1),
     quality: m.quality || m.resolution,
     hasAudio: m.hasAudio ?? m.has_audio,
+    language: m.language || m.lang,
     format: audio && ext === 'mp4' ? 'm4a' : ext || (audio ? 'audio' : image ? 'jpg' : 'mp4'),
     url: m.url,
     sizeEstimate: m.formattedSize
   };
+}
+
+function cacheMedia(key, result) {
+  let expires = Date.now() + CACHE_TTL_MS;
+  result.downloadOptions = result.downloadOptions.filter(option => {
+    if (!/^https?:\/\//i.test(option.url) || !URL.canParse(option.url)) return false;
+    const until = Number(new URL(option.url).searchParams.get('expire')) * 1000;
+    if (until && until <= Date.now()) return false;
+    if (until) expires = Math.min(expires, until - 60000);
+    return true;
+  });
+  if (!result.downloadOptions.length) return null;
+  result.videoUrl = result.downloadOptions.find(o => o.type === 'video')?.url || null;
+  // Only cache raw provider results. A fallback processor is selected per request.
+  if (memoryCache.size >= 100) memoryCache.delete(memoryCache.keys().next().value);
+  memoryCache.set(key, {data: structuredClone(result), expires});
+  return result;
 }
 
 export async function fetchFromRapidApi(url, platform = 'video') {
@@ -35,15 +53,15 @@ export async function fetchFromRapidApi(url, platform = 'video') {
   // 1. Check in-memory cache to save quota
   const cacheKey = `${platform}:${url}`;
   const cached = memoryCache.get(cacheKey);
-  if (cached && (Date.now() - cached.timestamp < CACHE_TTL_MS)) {
-    return cached.data;
+  if (cached && Date.now() < cached.expires) {
+    return structuredClone(cached.data);
   }
 
   try {
     // ----------------------------------------------------
     // Platform A: Dedicated Instagram Reels & Posts
     // ----------------------------------------------------
-    if (platform === 'instagram' || url.includes('instagram.com')) {
+    if (platform === 'instagram') {
       const igHost = 'instagram-reels-downloader-api.p.rapidapi.com';
       // Clean Instagram URL to remove tracking parameters (?igsh=..., /share/reel/...)
       const scMatch = url.match(/(?:reel|reels|p|share\/reel)\/([A-Za-z0-9_-]+)/i);
@@ -52,6 +70,7 @@ export async function fetchFromRapidApi(url, platform = 'video') {
 
       const res = await fetch(igEndpoint, {
         method: 'GET',
+        signal: AbortSignal.timeout(12000),
         headers: {
           'x-rapidapi-host': igHost,
           'x-rapidapi-key': apiKey
@@ -71,9 +90,8 @@ export async function fetchFromRapidApi(url, platform = 'video') {
 
       const reel = json.data;
       const medias = reel.medias || [];
-      const videoMedia = medias.find(m => m.type === 'video' || m.url?.includes('.mp4')) || medias[0];
 
-      if (!videoMedia && medias.length === 0) {
+      if (!medias.length) {
         return null;
       }
 
@@ -82,15 +100,12 @@ export async function fetchFromRapidApi(url, platform = 'video') {
         title: (reel.title || 'Instagram Reel').replace(/#\S+/g, '').trim().substring(0, 100) || 'Instagram Reel',
         author: reel.author || 'Instagram Creator',
         thumbnail: reel.thumbnail || '',
-        videoUrl: videoMedia ? videoMedia.url : null,
         duration: null,
         platform: 'instagram',
         downloadOptions: medias.map(mediaOption)
       };
 
-      // Store in memory cache
-      memoryCache.set(cacheKey, { data: result, timestamp: Date.now() });
-      return result;
+      return cacheMedia(cacheKey, result);
     }
 
     // ----------------------------------------------------
@@ -99,6 +114,7 @@ export async function fetchFromRapidApi(url, platform = 'video') {
     const allHost = process.env.RAPIDAPI_HOST || 'social-download-all-in-one.p.rapidapi.com';
     const res = await fetch(`https://${allHost}/v1/social/autolink`, {
       method: 'POST',
+      signal: AbortSignal.timeout(12000),
       headers: {
         'Content-Type': 'application/json',
         'x-rapidapi-host': allHost,
@@ -116,26 +132,18 @@ export async function fetchFromRapidApi(url, platform = 'video') {
       return null;
     }
 
-    const videoMedia = data.medias.find(m => m.type === 'video' || m.url?.includes('.mp4')) || data.medias[0];
 
     const result = {
       id: data.id || 'media',
       title: data.title || `${platform.charAt(0).toUpperCase() + platform.slice(1)} Video`,
       author: data.author || data.unique_id || 'Creator',
       thumbnail: data.thumbnail || '',
-      videoUrl: videoMedia ? videoMedia.url : null,
       duration: data.duration || null,
       platform: platform,
       downloadOptions: data.medias.map(mediaOption)
     };
 
-    // Store in cache
-    memoryCache.set(cacheKey, {
-      data: result,
-      timestamp: Date.now()
-    });
-
-    return result;
+    return cacheMedia(cacheKey, result);
   } catch (err) {
     console.error('RapidAPI Fetch error:', err.message);
     return null;

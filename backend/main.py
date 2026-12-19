@@ -18,7 +18,11 @@ import time
 import shutil
 import tempfile
 import subprocess
-from urllib.parse import urlencode, urlsplit
+import logging
+from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, Request as MediaRequest, build_opener
+from urllib.error import HTTPError, URLError
+from http.client import HTTPException as HTTPClientError
 
 app = FastAPI(title="ClipHarbor yt-dlp Extractor Engine", version="1.2.0")
 
@@ -230,17 +234,125 @@ def ffmpeg_input(url):
             "-user_agent", "Mozilla/5.0", "-referer", origin, "-i", url]
 
 
-def render_file(inputs, output, filename, ext, mime):
+def youtube_file_size(url):
+    """Only stage finite, signed Google video/audio files. Leave manifests to FFmpeg."""
+    parts = urlsplit(url)
+    if not (parts.hostname or "").endswith(".googlevideo.com") or not media_origin(url):
+        return 0
+    size = parse_qs(parts.query).get("clen", [""])[0]
+    return int(size) if re.fullmatch(r"[0-9]{1,13}", size) and not is_playlist_path(parts.path) else 0
+
+
+def is_playlist_path(path):
+    return path.lower().endswith((".m3u8", ".mpd"))
+
+
+class MediaRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not media_origin(newurl) or not urlsplit(newurl).hostname.endswith(".googlevideo.com"):
+            raise HTTPException(502, "Unexpected redirect from the media host.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def stage_track(url, path, size, deadline):
+    # Some CDNs close long open-ended reads without returning an error. Check the
+    # byte positions and total before FFmpeg can label a partial track successful.
+    opener = build_opener(MediaRedirect())
+    offset = 0
+    with open(path, "wb") as target:
+        while offset < size:
+            end = min(offset + 4 * 1024 * 1024, size) - 1
+            for attempt in range(3):
+                if time.monotonic() >= deadline:
+                    raise HTTPException(504, "Download timed out. Try a smaller resolution.")
+                req = MediaRequest(url, headers={"Range": f"bytes={offset}-{end}", "Accept-Encoding": "identity"})
+                try:
+                    with opener.open(req, timeout=20) as response:
+                        if response.status == 206:
+                            if response.headers.get("Content-Range") != f"bytes {offset}-{end}/{size}":
+                                raise HTTPException(502, "The source returned an unexpected part of the file.")
+                        elif response.status == 200 and offset == 0 and response.headers.get("Content-Length") == str(size):
+                            end = size - 1
+                        else:
+                            raise HTTPException(502, "The media host did not provide the expected file.")
+                        url = response.geturl()
+                        while offset <= end:
+                            if time.monotonic() >= deadline:
+                                raise HTTPException(504, "Download timed out. Try a smaller resolution.")
+                            part = response.read(min(end - offset + 1, 256 * 1024))
+                            if not part:
+                                raise EOFError
+                            target.write(part)
+                            offset += len(part)
+                    break
+                except HTTPError as exc:
+                    logging.getLogger("uvicorn.error").warning("Media host returned HTTP %d", exc.code)
+                    if exc.code in (401, 403, 410):
+                        raise HTTPException(502, "The media host rejected the link. Try a fresh extraction.") from None
+                    if attempt == 2:
+                        raise HTTPException(502, "The source could not deliver this track.") from None
+                except (HTTPClientError, URLError, TimeoutError, ConnectionError, EOFError):
+                    if attempt == 2:
+                        raise HTTPException(502, "The media transfer was interrupted. Try again.") from None
+
+
+def stage_youtube_inputs(inputs, folder):
+    paths = {}
+    deadline = time.monotonic() + 360
+    prepared = []
+    start = 0
+    for i, arg in enumerate(inputs):
+        if arg != "-i":
+            continue
+        url = inputs[i + 1]
+        size = youtube_file_size(url)
+        if size:
+            if url not in paths:
+                if 2 * size > shutil.disk_usage(folder).free:
+                    raise HTTPException(507, "Not enough temporary storage. Choose a smaller resolution.")
+                dest = os.path.join(folder, f"track{len(paths)}")
+                stage_track(url, dest, size, deadline)
+                paths[url] = dest
+            # Only allow the expected local container, never a playlist or nested URL.
+            mime = parse_qs(urlsplit(url).query).get("mime", [""])[0]
+            demuxer = "matroska" if "webm" in mime else "mov"
+            prepared.extend(["-protocol_whitelist", "file", "-f", demuxer, "-i", paths[url]])
+        else:
+            prepared.extend(inputs[start:i + 2])
+        start = i + 2
+    return prepared
+
+
+def ffmpeg_failure(exc):
+    """Log the failure reason without logging signed URLs, command lines or cookies."""
+    raw = (exc.stderr or b"").decode("utf-8", errors="replace")
+    reason = re.sub(r"https?://\S+|[^\s]*[?&]\S+|\S{80,}", "[redacted]", raw)
+    lines = [line[:200] for line in reason.splitlines()
+             if not re.search(r"cookie|authorization|signature=|token=", line, re.I)]
+    logging.getLogger("uvicorn.error").warning("FFmpeg exited %s: %s", exc.returncode, " | ".join(lines[-4:]))
+    if "matches no streams" in raw or "empty output stream" in raw.lower():
+        return HTTPException(422, "The source is missing a required track. Try another quality.")
+    if re.search(r"\b(401|403|410)\b", raw):
+        return HTTPException(502, "The media host rejected this stream. Extract a fresh link or try another format.")
+    if re.search(r"timed? out|timeout", raw, re.I):
+        return HTTPException(504, "The media host timed out. Try a smaller file.")
+    return HTTPException(502, "Could not prepare this format. Try another quality or extract the link again.")
+
+
+def render_file(inputs, output, filename, ext, mime, inline=False):
     name = re.sub(r"[^a-zA-Z0-9_.-]", "_", filename)[:120]
     name = os.path.splitext(name)[0] + "." + ext
     directory = tempfile.TemporaryDirectory(prefix="clipharbor_")
     path = os.path.join(directory.name, "output." + ext)
-    cmd = [get_ffmpeg_binary(), "-nostdin", "-loglevel", "error", *inputs, *output, path]
     try:
-        subprocess.run(cmd, check=True, stderr=subprocess.PIPE, timeout=180)
+        if not inline:
+            inputs = stage_youtube_inputs(inputs, directory.name)
+        cmd = [get_ffmpeg_binary(), "-nostdin", "-loglevel", "error", *inputs, *output, path]
+        subprocess.run(cmd, check=True, stderr=subprocess.PIPE, timeout=420 if ext == "mp4" else 180)
         if not os.path.getsize(path):
             raise HTTPException(502, "The source returned an empty file.")
-        return FileResponse(path, media_type=mime, filename=name, background=BackgroundTask(directory.cleanup))
+        return FileResponse(path, media_type=mime, filename=name, background=BackgroundTask(directory.cleanup),
+                            content_disposition_type="inline" if inline else "attachment")
     except Exception as exc:
         directory.cleanup()
         if isinstance(exc, HTTPException):
@@ -249,8 +361,8 @@ def render_file(inputs, output, filename, ext, mime):
             raise HTTPException(504, "Media processing timed out. Try a shorter clip.") from exc
         if isinstance(exc, FileNotFoundError):
             raise HTTPException(503, "Media processing is unavailable.") from exc
-        if isinstance(exc, subprocess.CalledProcessError) and b"matches no streams" in exc.stderr:
-            raise HTTPException(422, "This media has no matching track.") from exc
+        if isinstance(exc, subprocess.CalledProcessError):
+            raise ffmpeg_failure(exc) from None
         raise HTTPException(502, "Could not prepare this file. Extract the link again.") from exc
 
 
@@ -271,17 +383,24 @@ def audio_only(url: str, filename: str = "audio.mp3", format: str = "mp3"):
 
 @app.get("/mux")
 def mux_streams(video_url: str, audio_url: str | None = None, filename: str = "video.mp4",
-                require_audio: bool = False):
+                require_audio: bool = False, preview: bool = False):
     inputs = ffmpeg_input(video_url)
     if audio_url:
         inputs += ffmpeg_input(audio_url)
     # Require a real audio track even for a single progressive YouTube input.
     required = require_audio or media_origin(video_url) == "https://www.youtube.com/"
     audio_map = "1:a:0" if audio_url else ("0:a:0" if required else "0:a:0?")
+    # A separate AAC track can be copied without re-encoding an entire long video.
+    params = parse_qs(urlsplit(audio_url or "").query)
+    copy_aac = (media_origin(audio_url or "") == "https://www.youtube.com/"
+                and params.get("mime") == ["audio/mp4"] and params.get("itag", [""])[0] in ("139", "140", "141"))
+    audio_codec = ["-c:a", "copy"] if copy_aac else ["-c:a", "aac", "-b:a", "192k"]
     output = ["-abort_on", "empty_output_stream", "-map", "0:v:0", "-map", audio_map,
-              "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-avoid_negative_ts", "make_zero",
+              "-c:v", "copy", *audio_codec, "-avoid_negative_ts", "make_zero",
               "-shortest", "-movflags", "+faststart"]
-    return render_file(inputs, output, filename, "mp4", "video/mp4")
+    if preview:
+        output.extend(["-t", "45"])
+    return render_file(inputs, output, filename, "mp4", "video/mp4", inline=preview)
 
 
 AUDIO_EXTENSIONS = {"m4a", "mp3", "aac", "opus", "wav", "ogg", "flac", "weba", "mka"}

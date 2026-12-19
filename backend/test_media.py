@@ -1,10 +1,12 @@
 import asyncio
+import io
+import time
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import HTTPException
@@ -117,3 +119,40 @@ class MediaTests(unittest.TestCase):
                 [opt] = photo["downloadOptions"]
                 self.assertEqual((opt["type"], opt["url"], opt["format"]), ("image", url, "webp"))
                 self.assertIsNone(photo["videoUrl"])
+
+
+    def test_complete_youtube_ranges_resume_an_interrupted_response(self):
+        url = 'https://r.googlevideo.com/videoplayback?clen=8&mime=video%2Fmp4&sig=secret'
+        def part(start, data):
+            response = io.BytesIO(data)
+            response.status = 206
+            response.headers = {'Content-Range': f'bytes {start}-7/8'}
+            response.geturl = lambda: url
+            return response
+        opener = Mock()
+        opener.open.side_effect = [part(0, b'abc'), part(3, b'defgh')]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(main, 'build_opener', return_value=opener):
+            args = main.stage_youtube_inputs(main.ffmpeg_input(url), tmp)
+            self.assertEqual(Path(args[-1]).read_bytes(), b'abcdefgh')
+            self.assertEqual([c.args[0].get_header('Range') for c in opener.open.call_args_list],
+                             ['bytes=0-7', 'bytes=3-7'])
+            self.assertNotIn(url, args)
+
+    def test_partial_or_wrong_ranges_are_not_downloads(self):
+        opener = Mock()
+        response = io.BytesIO(b'123')
+        response.status = 206
+        response.headers = {'Content-Range': 'bytes 1-3/4'}
+        opener.open.return_value = response
+        with tempfile.TemporaryDirectory() as tmp, patch.object(main, 'build_opener', return_value=opener):
+            with self.assertRaises(HTTPException) as caught:
+                main.stage_track('https://cdn.googlevideo.com/clip', Path(tmp)/'part', 4, time.monotonic()+5)
+        self.assertEqual(caught.exception.status_code, 502)
+
+    def test_ffmpeg_diagnostics_omit_signed_urls(self):
+        error = subprocess.CalledProcessError(1, ['ffmpeg'], stderr=b'https://cdn.googlevideo.com/v?sig=secret: HTTP error 403 Forbidden')
+        with self.assertLogs('uvicorn.error', level='WARNING') as captured:
+            result = main.ffmpeg_failure(error)
+        self.assertNotIn('secret', str(captured.output))
+        self.assertIn('403', str(captured.output))
+        self.assertEqual(result.status_code, 502)
