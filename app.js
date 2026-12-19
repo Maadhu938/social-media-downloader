@@ -599,18 +599,34 @@ async function saveMedia(link, media, opt, type) {
   const video = type === 'video';
   const desktop = media.platform === 'youtube' && useDesktop.checked;
   deviceSave.hidden = true;
-  if (!desktop && media.platform === 'youtube') {
-    deviceOptions(link, video);
-    if (!deviceSave.hidden) {
-      status('Trying online save. You can also save directly below.');
-      deviceSave.scrollIntoView({block:'nearest'});
-    }
-  }
+  const active = () => AppState.currentMedia === media && link.isConnected;
+  const id = !desktop && media.platform === 'youtube' && youtubeId(media.originalUrl);
   status(video ? 'Preparing video with sound. Keep this page open.' : 'Preparing audio. Keep this page open.');
   try {
-    // Stream large movies straight to disk where the browser supports it.
-    const destination = video && window.showSaveFilePicker
-      ? await window.showSaveFilePicker({ suggestedName: link.download }) : null;
+    if (id) {
+      try {
+        const { prepareFile } = await import('./assets/youtube-save.js');
+        const file = await prepareFile(id, type, opt.quality, status, active);
+        if (!active()) return;
+        // The provider serves attachments directly. Keep the link for browsers
+        // that require another tap after a long asynchronous operation.
+        const ready = document.createElement('a');
+        ready.href = file.href;
+        ready.rel = 'noreferrer';
+        ready.download = 'youtube_' + id + (video ? '.mp4' : '.mp3');
+        ready.textContent = 'Download ' + (video ? 'MP4' : 'MP3') + ' (' +
+          (file.bytes / 1048576).toFixed(1) + ' MB)';
+        status('File ready. If the download hasn’t started, tap below.');
+        deviceSave.replaceChildren(ready);
+        deviceSave.hidden = false;
+        ready.click();
+        return;
+      } catch {
+        if (!active()) return;
+        deviceOptions(link, video);
+        status('Trying another download service…');
+      }
+    }
     let response;
     const sources = desktop ? ['http://127.0.0.1:18798/save'] : [link.href];
     const alternate = alternateProcessor(opt);
@@ -640,15 +656,12 @@ async function saveMedia(link, media, opt, type) {
         status('Trying another download service…');
       }
     }
-    if (destination) {
-      await response.body.pipeTo(await destination.createWritable());
-    } else {
-      const file = await response.blob();
-      if (!file.size) throw new Error('The file is empty. Extract the link again.');
-      saveBlob(file, link.download);
-    }
+    const file = await response.blob();
+    const expected = Number(response.headers.get('content-length'));
+    if (!file.size || (expected && file.size !== expected)) throw new Error('Incomplete file. Please try again.');
+    saveBlob(file, link.download);
     if (link.isConnected) deviceSave.hidden = true;
-    status(destination ? 'Video saved.' : 'File ready. Check your downloads.');
+    status('File ready. Check your downloads.');
   } catch (err) {
     if (err.name === 'AbortError') return status('Save canceled.');
     if (desktop && err instanceof TypeError) {
@@ -694,6 +707,8 @@ function renderDownloadOptions(media) {
   }
   groups.audio = groups.audio.filter(a => !groups.video.some(v => v.url === a.url)
     && a.label !== 'Audio Track (Original Sound)' && a.label !== 'Audio Only (MP3/AAC)');
+  const online = () => media.platform === 'youtube' && !useDesktop.checked && youtubeId(media.originalUrl);
+  useDesktop.onchange = () => select(controls.querySelector('[aria-pressed=true]')?.dataset.type || 'video');
 
   function select(type) {
     deviceSave.hidden = true;
@@ -703,14 +718,15 @@ function renderDownloadOptions(media) {
       button.setAttribute('aria-pressed', String(button.dataset.type === type));
     }
     grid.replaceChildren();
-    for (const opt of groups[type]) {
+    const mp3 = type === 'audio' && online();
+    for (const opt of mp3 ? groups[type].slice(0, 1) : groups[type]) {
       const row = document.createElement('div');
       row.className = 'deck-item-row';
       row.innerHTML = '<div class="deck-meta-info"><span class="deck-format-name"></span><span class="deck-format-sub"></span></div>' +
         '<a class="tactile-download-link">' + symbol('arrow_down_to_line') + '<span>Save</span></a>';
 
       const name = type === 'audio' ? 'Audio Only' : opt.label || formats[type][0];
-      const details = [opt.format?.toUpperCase(), opt.quality, opt.sizeEstimate]
+      const details = mp3 ? 'MP3 · Original format as backup' : [opt.format?.toUpperCase(), opt.quality, opt.sizeEstimate]
         .filter(value => value && !name.toLowerCase().includes(String(value).toLowerCase())).join(' · ');
       row.querySelector('.deck-format-name').textContent = name;
       row.querySelector('.deck-format-sub').textContent = details;
