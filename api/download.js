@@ -221,6 +221,8 @@ async function fetchFromYtDlpBackend(url, platform) {
 
 // Auto and the named tabs share the same resolver. Only YouTube tries yt-dlp first.
 async function resolveMedia(url, platform) {
+  const videoId = platform === 'youtube' && extractYouTubeId(url);
+  if (videoId) url = 'https://www.youtube.com/watch?v=' + videoId;
   const ig = platform === 'instagram' && instagramLink(url);
   let backend;
   let error;
@@ -248,7 +250,9 @@ async function resolveMedia(url, platform) {
       error = result.error;
     } else if (process.env.RAPIDAPI_KEY) {
       try {
-        const media = await prepare(await fetchFromRapidApi(url, platform));
+        let result = await fetchFromRapidApi(url, platform);
+        if (!result && videoId) result = await fetchFromRapidApi('https://youtu.be/' + videoId, platform);
+        const media = await prepare(result);
         if (media) return media;
       } catch (err) {
         console.warn('Unusable RapidAPI result:', err.name);

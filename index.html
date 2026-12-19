@@ -233,6 +233,7 @@
         <div class="studio-card-body">
           <!-- Monitor Preview Left -->
           <div class="media-monitor">
+            <div id="embeddedPreview"></div>
             <video id="previewVideoPlayer" controls playsinline preload="metadata" poster=""
               style="display: none;"></video>
             <audio id="previewAudioPlayer" aria-label="Audio preview" preload="none" hidden></audio>
@@ -264,6 +265,7 @@
             <p class="download-status" role="status" id="downloadStatus"></p>
 
             <div class="studio-bottom-actions">
+              <button type="button" id="switchPlayer" hidden>Switch player</button>
               <button type="button" class="tactile-btn" id="copyShareLinkBtn">
                 <svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#doc_on_doc"/></svg>
                 <span>Copy original link</span>

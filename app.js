@@ -246,6 +246,15 @@ function runTerminalTicker() {
 }
 
 // Form Submission
+function youtubeId(url) {
+  if (detectPlatform(url) !== 'youtube') return null;
+  const u = new URL(/^https?:\/\//i.test(url) ? url : 'https://' + url);
+  const id = u.hostname === 'youtu.be' ? u.pathname.split('/')[1] :
+    u.searchParams.get('v') || u.pathname.match(/^\/(?:shorts|live|embed)\/([^/]+)/)?.[1];
+  return /^[\w-]{11}$/.test(id) ? id : null;
+}
+
+let recentYoutube;
 async function handleDownloadSubmit(e) {
   if (e) e.preventDefault();
   if (AppState.isLoading) return;
@@ -281,6 +290,7 @@ async function handleDownloadSubmit(e) {
   runTerminalTicker();
 
   const platform = AppState.currentPlatform;
+  const id = ['auto','youtube'].includes(platform) && youtubeId(url);
 
   try {
     const res = await fetch('/api/download', {
@@ -295,9 +305,20 @@ async function handleDownloadSubmit(e) {
     }
 
     const media = { ...json.data, originalUrl: url };
+    if (id) recentYoutube = {id, time:Date.now(), media};
     renderMediaResult(media);
     saveToHistory(media);
   } catch (err) {
+    if (id) {
+      if (recentYoutube?.id === id && Date.now() - recentYoutube.time < 300000) {
+        renderMediaResult(recentYoutube.media);
+        DOM.downloadStatus.textContent = 'Showing the last available formats for this video.';
+      } else {
+        renderMediaResult({id, originalUrl:url, platform:'youtube', title:'YouTube preview',
+          previewOnly:true, downloadOptions:[]});
+      }
+      return;
+    }
     showError('Could not load media', err.message);
   } finally {
     clearInterval(tickerTimer);
@@ -323,8 +344,14 @@ const formats = {
 };
 
 let previewEvents;
+const embed = document.getElementById('embeddedPreview');
+const switchPlayer = document.getElementById('switchPlayer');
+const phone = matchMedia('(pointer: coarse) and (max-width: 900px)');
 
 function stopPreview() {
+  embed.replaceChildren();
+  switchPlayer.hidden = true;
+  switchPlayer.onclick = null;
   previewEvents?.abort();
   for (const player of [DOM.previewVideo, DOM.previewAudio]) {
     player.onloadedmetadata = player.onerror = null;
@@ -337,7 +364,7 @@ function stopPreview() {
 
 // Play the two adaptive tracks without downloading and merging an entire movie
 // just to preview it. Both media elements can follow CDN redirects natively.
-function setPreview(media, audioOnly) {
+function setPreview(media, audioOnly, useEmbed = phone.matches || media.previewOnly) {
   stopPreview();
   previewEvents = new AbortController();
   const options = { signal: previewEvents.signal };
@@ -351,11 +378,29 @@ function setPreview(media, audioOnly) {
   image.style.display = showImage ? 'block' : 'none';
   if (showImage) image.src = media.thumbnail;
   DOM.mediaDurationBadge.hidden = !media.duration || !!audioOnly;
-  if (showVideo) video.src = media.videoUrl;
   audio.hidden = !audioOnly;
   audio.controls = !!audioOnly;
   audio.muted = false;
   audio.volume = 1;
+  const id = media.platform === 'youtube' && !audioOnly && youtubeId(media.originalUrl);
+  if (id) {
+    switchPlayer.hidden = !showVideo;
+    switchPlayer.textContent = useEmbed ? 'Use direct player' : 'Use YouTube player';
+    switchPlayer.onclick = () => setPreview(media, null, !useEmbed);
+    if (useEmbed) {
+      video.parentElement.hidden = false;
+      video.style.display = image.style.display = 'none';
+      DOM.mediaDurationBadge.hidden = true;
+      const frame = document.createElement('iframe');
+      frame.title = 'YouTube video player';
+      frame.src = 'https://www.youtube-nocookie.com/embed/' + id + '?playsinline=1';
+      frame.referrerPolicy = 'strict-origin-when-cross-origin';
+      frame.allow = 'encrypted-media; picture-in-picture; fullscreen';
+      frame.allowFullscreen = true;
+      embed.append(frame);
+      return;
+    }
+  }
   if (audioOnly) {
     const sources = [audioOnly.url];
     if (audioOnly.proxyUrl && audioOnly.proxyUrl !== audioOnly.url) sources.push(audioOnly.proxyUrl);
@@ -372,6 +417,7 @@ function setPreview(media, audioOnly) {
     return;
   }
   if (!showVideo) return;
+  video.src = media.videoUrl;
   if (media.platform !== 'youtube') {
     // Some hosts return several qualities, one of which can already be stale.
     const alternatives = (media.downloadOptions || []).filter(o =>
@@ -384,6 +430,7 @@ function setPreview(media, audioOnly) {
     return;
   }
   function fallback() {
+    if (id && !options.signal.aborted) return setPreview(media, null, true);
     if (options.signal.aborted || !media.previewMuxUrl) return;
     previewEvents.abort();
     audio.pause();
@@ -531,7 +578,7 @@ async function saveMedia(link, media, opt, type) {
     if (desktop && err instanceof TypeError) {
       return status('Could not reach desktop FFmpeg. Start the helper and allow local network access, then try Save again.');
     }
-    if (!desktop && media.platform === 'youtube' && link.isConnected && AppState.currentMedia === media) {
+    if (!desktop && media.platform === 'youtube' && link.isConnected && AppState.currentMedia === media && !desktopSave.hidden) {
       desktopSave.open = true;
       status('Online saving failed. Start desktop FFmpeg, check the box above and try Save again.');
     } else {
@@ -552,7 +599,7 @@ async function saveMedia(link, media, opt, type) {
 }
 
 function renderDownloadOptions(media) {
-  desktopSave.hidden = media.platform !== 'youtube';
+  desktopSave.hidden = media.platform !== 'youtube' || media.previewOnly || (phone.matches && location.hash !== '#desktop');
   const grid = DOM.downloadOptionsGrid;
   const controls = DOM.formatSwitch;
   controls.replaceChildren();
@@ -617,6 +664,15 @@ function renderDownloadOptions(media) {
     controls.appendChild(button);
   }
   if (controls.firstElementChild) select(controls.firstElementChild.dataset.type);
+  else if (media.previewOnly) {
+    setPreview(media, null, true);
+    DOM.downloadStatus.textContent = 'Download formats are unavailable for this link. ';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = 'Try again';
+    retry.onclick = () => handleDownloadSubmit();
+    DOM.downloadStatus.append(retry);
+  }
   else {
     stopPreview();
     DOM.downloadStatus.textContent = 'No current formats. Extract this link again.';
@@ -646,6 +702,7 @@ function renderMediaResult(result, index = 0, navigating = false) {
     next.onclick = () => renderMediaResult(result, index + 1, true);
   }
   AppState.currentMedia = media;
+  DOM.resultSection.querySelector('.status-pill-ready').textContent = media.previewOnly ? 'PREVIEW' : 'READY';
   DOM.resPlatformName.textContent = (media.platform || 'Media').toUpperCase();
   DOM.resMediaAuthor.textContent = media.author || '';
   DOM.resMediaTitle.textContent = media.title || 'Media';
