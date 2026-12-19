@@ -1,28 +1,4 @@
 ﻿{
-  "redirects": [
-    {
-      "source": "/:path*",
-      "has": [
-        {
-          "type": "host",
-          "value": "savemanager.site"
-        }
-      ],
-      "destination": "https://clipharbor.maadhuapps.tech/:path*",
-      "permanent": true
-    },
-    {
-      "source": "/:path*",
-      "has": [
-        {
-          "type": "host",
-          "value": "www.savemanager.site"
-        }
-      ],
-      "destination": "https://clipharbor.maadhuapps.tech/:path*",
-      "permanent": true
-    }
-  ],
   "rewrites": [
     { "source": "/about", "destination": "/about.html" },
     { "source": "/blog", "destination": "/blog.html" },
@@ -30,8 +6,7 @@
     { "source": "/dmca", "destination": "/dmca.html" },
     { "source": "/privacy", "destination": "/privacy.html" },
     { "source": "/terms", "destination": "/terms.html" },
-    { "source": "/blog/(.*)", "destination": "/blog/$1.html" },
-    { "source": "/api/(.*)", "destination": "/api/$1" }
+    { "source": "/blog/:slug", "destination": "/blog/:slug.html" }
   ],
   "headers": [
     {
