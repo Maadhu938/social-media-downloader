@@ -1,5 +1,8 @@
-User-agent: *
+﻿User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://reel.savemanager.site/sitemap.xml
+Sitemap: https://clipharbor.maadhuapps.tech/sitemap.xml
+
+# LLM context file
+# https://clipharbor.maadhuapps.tech/llms.txt

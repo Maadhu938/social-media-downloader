@@ -1,4 +1,4 @@
-{
+﻿{
   "cleanUrls": false,
   "redirects": [
     {
@@ -9,7 +9,7 @@
           "value": "savemanager.site"
         }
       ],
-      "destination": "https://reel.savemanager.site/:path*",
+      "destination": "https://clipharbor.maadhuapps.tech/:path*",
       "permanent": true
     },
     {
@@ -20,7 +20,7 @@
           "value": "www.savemanager.site"
         }
       ],
-      "destination": "https://reel.savemanager.site/:path*",
+      "destination": "https://clipharbor.maadhuapps.tech/:path*",
       "permanent": true
     }
   ],

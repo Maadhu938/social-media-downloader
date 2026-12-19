@@ -1,108 +1,133 @@
-<?xml version="1.0" encoding="UTF-8"?>
+﻿<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-        xmlns:xhtml="http://www.w3.org/1999/xhtml"
         xsi:schemaLocation="http://www.sitemaps.org/schemas/sitemap/0.9
         http://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd">
-  <!-- Homepage: All-in-One Video Downloader -->
+
   <url>
-    <loc>https://reel.savemanager.site/</loc>
+    <loc>https://clipharbor.maadhuapps.tech/</loc>
     <lastmod>2026-12-18</lastmod>
     <changefreq>daily</changefreq>
     <priority>1.0</priority>
   </url>
 
-  <!-- Creator Knowledge Base & Blog Hub -->
   <url>
-    <loc>https://reel.savemanager.site/blog</loc>
+    <loc>https://clipharbor.maadhuapps.tech/blog</loc>
     <lastmod>2026-12-18</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
   </url>
 
-  <!-- Technical Guide: YouTube 1080p & 4K Audio Muxing -->
   <url>
-    <loc>https://reel.savemanager.site/blog/how-to-download-youtube-videos-in-1080p-and-4k</loc>
+    <loc>https://clipharbor.maadhuapps.tech/blog/find-downloaded-files</loc>
     <lastmod>2026-12-18</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
 
-  <!-- Technical Guide: Instagram Reels Archival -->
   <url>
-    <loc>https://reel.savemanager.site/blog/instagram-reels-download-guide-offline-viewing</loc>
+    <loc>https://clipharbor.maadhuapps.tech/blog/choose-video-file-size</loc>
     <lastmod>2026-12-18</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
 
-  <!-- Technical Guide: Video Codecs & Containers -->
   <url>
-    <loc>https://reel.savemanager.site/blog/video-codecs-explained-mp4-vs-webm-h264-vs-av1</loc>
+    <loc>https://clipharbor.maadhuapps.tech/blog/transfer-video-between-devices</loc>
     <lastmod>2026-12-18</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
 
-  <!-- Technical Guide: Pinterest Videos & GIFs -->
   <url>
-    <loc>https://reel.savemanager.site/blog/how-to-download-pinterest-videos-and-gifs</loc>
+    <loc>https://clipharbor.maadhuapps.tech/blog/save-instagram-carousel-photos-videos</loc>
     <lastmod>2026-12-18</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
 
-  <!-- Technical Guide: Audio Extraction & MP3 Transcoding -->
   <url>
-    <loc>https://reel.savemanager.site/blog/extract-audio-from-video-mp3-guide</loc>
+    <loc>https://clipharbor.maadhuapps.tech/blog/save-instagram-story</loc>
     <lastmod>2026-12-18</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
 
-  <!-- About Us & Editorial Standards -->
   <url>
-    <loc>https://reel.savemanager.site/about</loc>
+    <loc>https://clipharbor.maadhuapps.tech/blog/youtube-video-with-sound</loc>
     <lastmod>2026-12-18</lastmod>
     <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
+    <priority>0.8</priority>
   </url>
 
-  <!-- Contact Us & Creator Support Desk -->
   <url>
-    <loc>https://reel.savemanager.site/contact</loc>
+    <loc>https://clipharbor.maadhuapps.tech/blog/how-to-download-youtube-videos-in-1080p-and-4k</loc>
     <lastmod>2026-12-18</lastmod>
     <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
+    <priority>0.8</priority>
   </url>
 
-  <!-- DMCA & Copyright Takedown Policy -->
   <url>
-    <loc>https://reel.savemanager.site/dmca</loc>
+    <loc>https://clipharbor.maadhuapps.tech/blog/instagram-reels-download-guide-offline-viewing</loc>
     <lastmod>2026-12-18</lastmod>
     <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
+    <priority>0.8</priority>
   </url>
 
-  <!-- Privacy Policy & Cookie Disclosure -->
   <url>
-    <loc>https://reel.savemanager.site/privacy</loc>
+    <loc>https://clipharbor.maadhuapps.tech/blog/how-to-download-pinterest-videos-and-gifs</loc>
     <lastmod>2026-12-18</lastmod>
     <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
+    <priority>0.8</priority>
   </url>
 
-  <!-- Terms of Service & Acceptable Use Policy -->
   <url>
-    <loc>https://reel.savemanager.site/terms</loc>
+    <loc>https://clipharbor.maadhuapps.tech/blog/extract-audio-from-video-mp3-guide</loc>
     <lastmod>2026-12-18</lastmod>
     <changefreq>monthly</changefreq>
-    <priority>0.7</priority>
+    <priority>0.8</priority>
   </url>
-  <url><loc>https://reel.savemanager.site/blog/save-instagram-carousel-photos-videos</loc><lastmod>2026-12-18</lastmod></url>
-  <url><loc>https://reel.savemanager.site/blog/save-instagram-story</loc><lastmod>2026-12-18</lastmod></url>
-  <url><loc>https://reel.savemanager.site/blog/youtube-video-with-sound</loc><lastmod>2026-12-18</lastmod></url>
-  <url><loc>https://reel.savemanager.site/blog/find-downloaded-files</loc><lastmod>2026-12-18</lastmod></url>
-  <url><loc>https://reel.savemanager.site/blog/choose-video-file-size</loc><lastmod>2026-12-18</lastmod></url>
-  <url><loc>https://reel.savemanager.site/blog/transfer-video-between-devices</loc><lastmod>2026-12-18</lastmod></url>
+
+  <url>
+    <loc>https://clipharbor.maadhuapps.tech/blog/video-codecs-explained-mp4-vs-webm-h264-vs-av1</loc>
+    <lastmod>2026-12-18</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+
+  <url>
+    <loc>https://clipharbor.maadhuapps.tech/about</loc>
+    <lastmod>2026-12-18</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+
+  <url>
+    <loc>https://clipharbor.maadhuapps.tech/contact</loc>
+    <lastmod>2026-12-18</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+
+  <url>
+    <loc>https://clipharbor.maadhuapps.tech/privacy</loc>
+    <lastmod>2026-12-18</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+
+  <url>
+    <loc>https://clipharbor.maadhuapps.tech/terms</loc>
+    <lastmod>2026-12-18</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+
+  <url>
+    <loc>https://clipharbor.maadhuapps.tech/dmca</loc>
+    <lastmod>2026-12-18</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
+  </url>
+
 </urlset>

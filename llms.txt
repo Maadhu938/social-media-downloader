@@ -1,0 +1,44 @@
+# ClipHarbor
+# https://clipharbor.maadhuapps.tech/
+
+ClipHarbor is a free web tool that lets people save videos, photos and audio from public links on Instagram, YouTube, TikTok, Facebook, Pinterest and X (Twitter). Users paste a public URL, the tool looks up available formats, and they choose what to download. No account or app installation is needed.
+
+## What the site does
+
+- Accepts public media links from Instagram, YouTube, TikTok, Facebook, Pinterest and X
+- Shows available video resolutions, audio tracks and photos for a given link
+- Lets users save files directly to their device through the browser
+- Works on phones, tablets and computers without any installation
+- Provides a history of recently looked-up links in the current browser session
+
+## Pages
+
+- / — Main downloader. Paste a link, choose a format, save.
+- /blog — Index of practical guides about saving, finding and playing media files.
+- /about — What ClipHarbor is and how it works.
+- /privacy — What data the tool stores (session history only, no server-side logging of URLs).
+- /terms — Terms of use and content policy.
+- /dmca — How to report a copyright concern.
+- /contact — How to reach the ClipHarbor team.
+
+## Blog guides
+
+- /blog/find-downloaded-files — How to locate a saved file on Android, iPhone, iPad, Windows, Mac, Chromebook and Linux.
+- /blog/choose-video-file-size — How to estimate how much space a video will take using bitrate and duration.
+- /blog/transfer-video-between-devices — How to move a video from a phone to a computer over USB or a shared folder.
+- /blog/save-instagram-carousel-photos-videos — How to save each slide of an Instagram carousel in order.
+- /blog/save-instagram-story — How to find and save a single Instagram Story frame before it expires.
+- /blog/youtube-video-with-sound — Why a YouTube download can play without audio and how to fix it.
+- /blog/how-to-download-youtube-videos-in-1080p-and-4k — How to pick and check a YouTube video resolution.
+- /blog/instagram-reels-download-guide-offline-viewing — How to save an Instagram Reel and confirm it works offline.
+- /blog/how-to-download-pinterest-videos-and-gifs — How to tell a still Pin from a video Pin and save the right file.
+- /blog/extract-audio-from-video-mp3-guide — How to save audio from a video and check it on different players.
+- /blog/video-codecs-explained-mp4-vs-webm-h264-vs-av1 — What container formats and video codecs mean and why the same extension can play differently on different devices.
+
+## Content policy
+
+ClipHarbor only retrieves media from publicly accessible links. It does not store downloaded files on its servers. Users are responsible for ensuring they have permission to save content. The service is not intended for downloading copyright-protected material without authorisation.
+
+## Contact
+
+For questions, copyright concerns or technical feedback: https://clipharbor.maadhuapps.tech/contact
