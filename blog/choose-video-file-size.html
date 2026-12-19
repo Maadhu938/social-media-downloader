@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 
 <head>
@@ -19,7 +19,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/assets/touch-icon.png">
   <link rel="manifest" href="/manifest.json">
   <link rel="stylesheet" href="/style.css">
-  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "How much space will a video take?", "description": "Estimate the size of a video before a trip and decide when a smaller copy will do.", "image": "https://reel.savemanager.site/images/size.webp", "dateModified": "2026-12-18", "mainEntityOfPage": "https://reel.savemanager.site/blog/choose-video-file-size"}</script>
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "How much space will a video take?", "description": "Estimate the size of a video before a trip and decide when a smaller copy will do.", "image": "https://reel.savemanager.site/images/size.webp", "dateModified": "2026-12-18", "mainEntityOfPage": "https://reel.savemanager.site/blog/choose-video-file-size", "wordCount": 750}</script>
 </head>
 
 <body>
@@ -55,11 +55,32 @@
         <h2>Make a quick estimate</h2>
         <p>When you know the combined average bitrate of the picture and sound, multiply that number in megabits per second by the length in seconds, then divide by eight. The result is roughly the file size in megabytes. The division converts bits to bytes.</p>
         <p>A 30-minute lesson runs for 1,800 seconds. At 4 megabits per second, that works out to <strong>900 MB</strong>. Three lessons would need about 2.7 GB. At 2 megabits per second, the same three would take about 1.35 GB. Leave room for variation and other files.</p>
+        <h3>Include the audio once</h3>
+        <p>Some players show an overall bitrate. Others list the video and audio separately. If the overall figure is available, use it as it stands. If you see separate figures, put them in the same units before adding them.</p>
+        <p>Suppose a video runs at 1.8 Mbps and the audio at 128 kbps. Divide the audio figure by 1,000 to get 0.128 Mbps. Together they come to 1.928 Mbps. Over half an hour, that gives about 434 MB. Ignoring that small audio figure would leave you almost 29 MB short per lesson.</p>
+        <p>Watch the capital letters, too. A connection speed of 4 Mbps means four megabits each second. A transfer display reading 4 MB/s means four megabytes each second. Neither tells you how much space the finished file will take unless you also know what’s being transferred and for how long.</p>
+        <h2>Work backwards from your free space</h2>
+        <p>For the tablet with 2 GB free, suppose you want to leave 500 MB for photos and notes. That gives you a budget of 1,500 MB for 90 minutes of lessons. Here’s how to turn that into a target.</p>
+        <ol>
+          <li>Multiply 90 minutes by 60 to get 5,400 seconds.</li>
+          <li>Multiply the 1,500 MB budget by eight to get 12,000 megabits.</li>
+          <li>Divide 12,000 by 5,400. You can afford an average of about <strong>2.22 Mbps</strong> across the three lessons.</li>
+        </ol>
+        <p>You don’t have to split that budget evenly. If the first lesson shows a detailed diagram, you could give it 750 MB and allow 375 MB each for the two discussions. That buys you twice as much space for the section you’re most likely to pause and inspect.</p>
         <h2>When there’s no bitrate listed</h2>
         <p>Save one representative lesson and check its size in your file manager. For example, if a 10-minute clip is 140 MB, a half-hour clip at a similar bitrate would be about 420 MB. A lecture with static slides and a fast-moving sports demonstration can differ even at the same resolution.</p>
+        <p>ClipHarbor sometimes shows a size beside a format. If the server needs to combine separate picture and sound tracks, the final size may be missing. Start with a short clip recorded in the same style and check the completed file in your file manager. A preview image or the amount already downloaded is a poor basis for the calculation.</p>
+        <h3>Why the actual size can differ</h3>
+        <p>A variable bitrate lets the encoder spend more data on a crowd in motion than on a slide that stays still for a minute. If you estimate a whole workshop from its quiet opening titles, you’re likely to come in low. Try a section with a typical mix of talking and demonstrations.</p>
+        <p>There’s also a small amount of information in the file that helps the player find tracks and jump between moments. And a file counted as 1,000 MB in decimal units is about 954 MiB in binary units. If two devices disagree slightly, compare the byte counts before assuming the transfer lost data.</p>
         <h2>Decide which detail matters</h2>
         <p>Try a smaller option and pause on the smallest text you need to read. If it stays legible, keep that version. For a discussion you plan to listen to, <a href="/blog/extract-audio-from-video-mp3-guide">Audio Only</a> leaves out the picture. Check the saved file before deleting another copy to make space.</p>
-      </div>
+        <p>For the three lessons, a useful compromise might be one detailed video and two audio tracks. At 128 kbps, a half-hour audio track takes roughly 29 MB. Pair two of those with a 900 MB video and you’ll use about 958 MB. That leaves enough space in your original budget to keep another video if you discover that one of the discussions includes a whiteboard demonstration.</p>
+        <h2>Free space on different types of storage</h2>
+        <p>The free space shown by your device is not always the full picture. Some phones reserve a portion for the system and apps, so the number visible in Settings may be a few hundred megabytes less than what files can actually use. If a download fails near the end, check whether the device has less room than you expected rather than assuming the connection dropped. Clearing the browser cache can recover a surprising amount of space on a phone that has been in use for a while.</p>
+        <p>An external drive or memory card has its own free space separate from the phone's internal storage. If you can direct downloads to that card, a large video collection does not compete with your photos and apps. Check that the card is writable and that your browser sends downloads there before starting a long session.</p>
+        <h2>When a file is larger than expected</h2>
+        <p>High-motion scenes compress less efficiently than a still talking head. A ten-minute video of a live concert can be much larger than a ten-minute interview at the same resolution because the encoder has to store more information for each frame. If a file comes in larger than your estimate, compare the bitrate of the actual file against what you assumed. Open the file in a player that shows media information and look for the video bitrate. That number, applied to the full running time, should match the file size within a few percent.</p>      </div>
     </article>
   </main>
 

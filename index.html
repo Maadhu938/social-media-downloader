@@ -199,7 +199,7 @@
           <span id="detectedPlatformIcon"><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#link"/></svg></span>
           <span class="visually-hidden" id="detectedPlatformName" aria-live="polite"></span>
         </span>
-        <input type="url" id="urlInput" class="native-url-input" placeholder="Paste a link here" aria-label="Media link" required spellcheck="false">
+        <input type="url" inputmode="url" enterkeyhint="go" autocapitalize="none" id="urlInput" class="native-url-input" placeholder="Paste a link here" aria-label="Media link" required spellcheck="false">
         <button type="button" class="icon-clear-btn" id="clearInputBtn" aria-label="Clear link" style="display:none"><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#xmark_circle_fill"/></svg></button>
         <button type="button" class="keycap-btn" id="pasteBtn"><svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#doc_on_clipboard"/></svg> Paste</button>
       </div>
@@ -225,7 +225,6 @@
         <div class="studio-card-toolbar">
           <div class="source-badge">
             <span id="resPlatformName">INSTAGRAM</span>
-            <span style="color: var(--text-dim);">•</span>
             <span id="resMediaAuthor">@creator</span>
           </div>
           <span class="status-pill-ready">READY</span>
@@ -339,22 +338,13 @@
   <!-- Toasts -->
   <div class="toast-container" id="toastContainer"></div>
 
-  <!-- Footer -->
-  <footer class="app-footer">
-    <div class="container footer-inner">
-      <strong>© 2026 ClipHarbor</strong>
-      <a href="/blog">Blog</a><a href="/about">About</a><a href="/contact">Contact</a>
-      <a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/dmca">Copyright</a>
-    </div>
-  </footer>
-
   <!-- Mobile PWA Install Floating Banner -->
   <aside class="pwa-install-banner" id="pwaInstallBanner" style="display: none;" role="region" aria-label="Install App">
     <div class="pwa-banner-card">
       <div class="pwa-banner-main">
         <img src="/assets/icon-192.png" alt="ClipHarbor App Icon" class="pwa-banner-icon">
         <div class="pwa-banner-info">
-          <strong class="pwa-banner-title">Install ClipHarbor App</strong>
+          <strong class="pwa-banner-title">Install ClipHarbor</strong>
           <span class="pwa-banner-desc">Add a shortcut to the downloader</span>
         </div>
       </div>
@@ -367,6 +357,15 @@
       </div>
     </div>
   </aside>
+
+  <!-- Footer -->
+  <footer class="app-footer">
+    <div class="container footer-inner">
+      <strong>© 2026 ClipHarbor</strong>
+      <a href="/blog">Blog</a><a href="/about">About</a><a href="/contact">Contact</a>
+      <a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/dmca">Copyright</a>
+    </div>
+  </footer>
 
   <!-- iOS Safari PWA Installation Sheet Modal -->
   <div class="ios-install-modal-backdrop" id="iosInstallModal" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="iosInstallTitle">

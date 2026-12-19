@@ -18,7 +18,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/assets/touch-icon.png">
   <link rel="manifest" href="/manifest.json">
   <link rel="stylesheet" href="/style.css">
-  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Saving an Instagram Story before it disappears", "description": "Find the right link for one frame and check whether it contains a photo or a playable clip.", "image": "https://reel.savemanager.site/images/story.webp", "datePublished": "2026-12-18", "mainEntityOfPage": "https://reel.savemanager.site/blog/save-instagram-story", "author": {"@type": "Organization", "name": "ClipHarbor"}}</script>
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "Saving an Instagram Story before it disappears", "description": "Find the right link for one frame and check whether it contains a photo or a playable clip.", "image": "https://reel.savemanager.site/images/story.webp", "datePublished": "2026-12-18", "mainEntityOfPage": "https://reel.savemanager.site/blog/save-instagram-story", "author": {"@type": "Organization", "name": "ClipHarbor"}, "dateModified": "2026-12-18", "wordCount": 708}</script>
 </head>
 
 <body>
@@ -54,10 +54,27 @@
         <h2>Copy the link while the right frame is open</h2>
         <p>Open the Story, move to the frame you want and use the share menu to copy its link. A direct link usually looks like <code>instagram.com/stories/name/123456789/</code>. The number identifies that frame. If you see only the account name, go back and copy the link from the Story itself.</p>
         <p>Choose <strong>Instagram Story</strong> in the downloader, paste the link and select <strong>Extract</strong>. Check the preview before you save. If the cake appears instead of the candles, return to Instagram and copy the previous frame’s link.</p>
+        <h3>How to recognize a link that won’t work</h3>
+        <p>A Story link is easy to confuse with other links on the same screen. Look at the path after the Instagram domain before trying again.</p>
+        <ul>
+          <li><code>/stories/name/123456789/</code> identifies an individual Story frame. The number here is only an example. Keep the entire number from your own link.</li>
+          <li><code>/stories/name/</code> leaves out the frame number. The viewer might start somewhere different the next time you open it.</li>
+          <li><code>/stories/highlights/…</code> points to a Highlight. ClipHarbor’s Story shortcut expects a link to one active Story.</li>
+          <li><code>/p/…</code> or <code>/reel/…</code> may be the post someone shared in their Story. If you want the underlying post, open it and use the <a href="/?mode=post">post shortcut</a> or the <a href="/#tab-instagram">Instagram downloader</a> for a Reel.</li>
+        </ul>
+        <p>If a Story contains a link sticker for a restaurant, tapping it may copy or open the restaurant’s address. Return to the frame and use the Story’s own sharing controls. A link to the menu won’t tell the downloader which video showed the birthday cake.</p>
         <h2>Choose the file that fits</h2>
         <p>A still frame offers an image. For a clip, choose Video and play the saved file to check the sound. Music or interactive stickers added in Instagram may be separate from the underlying file. A photo with music can arrive as a still photo.</p>
+        <h2>Save a short sequence without losing a frame</h2>
+        <p>Suppose the candles clip is followed by the cake photo and then a group singing. Treat them as three separate items. Copy the first link, check its preview and save it before going back for the next one. ClipHarbor won’t automatically advance to the next Story when you finish a download.</p>
+        <p>Give the copies short names such as <code>01-candles.mp4</code>, <code>02-cake.jpg</code> and <code>03-song.mp4</code>, keeping the extension each file actually has. If two video previews look similar, play the opening seconds and compare what you hear. A round of applause and the first line of a song are easier to distinguish than two nearly identical pictures of a table.</p>
+        <h3>What to check on the saved copy</h3>
+        <p>Open the file from your <a href="/blog/find-downloaded-files">Downloads folder</a>. For a photo, check any writing near the edges. For a video, turn up the media volume and let it play all the way through. If the original included a poll, a mention or a sticker, tapping the saved image won’t reopen those controls. Keep any extra details you need separately, such as the name of the venue.</p>
+        <h3>If a link from History has stopped working</h3>
+        <p>History can show a picture of a frame you looked up earlier. That picture alone doesn’t mean you saved the clip. Check your browser’s completed downloads and search the folder for the date of the event. If you did save it, the local copy may still be there even after the original Story disappears.</p>
         <h2>When a Story won’t open</h2>
         <p>Try opening the same link in a signed-out browser. A login prompt or an unavailable page can explain why the downloader cannot retrieve it. A new link cannot restore an expired Story. If you created it, check your own archive or camera roll. Otherwise, ask the creator for a copy.</p>
+        <p>If a friend sent you a private Story, ask them to share the original file directly. A link that works in your signed-in app may depend on your account’s access. Don’t send passwords, login codes or browser cookies to get a copy. For a family event, ask before sharing the recording with a wider audience.</p>
         <p><a href="/?mode=story">Open the downloader</a></p>
       </div>
     </article>

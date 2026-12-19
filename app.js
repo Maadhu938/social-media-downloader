@@ -124,12 +124,12 @@ window.switchPlatformTab = function(platform) {
 
   const placeholders = {
     auto: 'Paste a link here',
-    instagram: 'Paste an Instagram Reel, post or Story link',
-    tiktok: 'Paste TikTok video link (e.g. tiktok.com/@user/video/...)',
-    youtube: 'Paste YouTube Shorts or Video link (e.g. youtube.com/shorts/...)',
-    facebook: 'Paste Facebook Reel or Watch link (e.g. facebook.com/reel/...)',
-    pinterest: 'Paste Pinterest video pin or pin.it link (e.g. pin.it/...)',
-    twitter: 'Paste Twitter / X video link (e.g. x.com/user/status/...)'
+    instagram: 'Instagram link',
+    tiktok: 'TikTok link',
+    youtube: 'YouTube link',
+    facebook: 'Facebook link',
+    pinterest: 'Pinterest link',
+    twitter: 'X / Twitter link'
   };
 
   DOM.urlInput.placeholder = placeholders[platform] || placeholders.auto;
@@ -142,7 +142,7 @@ function instagramMode(mode) {
   DOM.resultSection.style.display = 'none';
   hideError();
   const story = mode === 'story';
-  DOM.urlInput.placeholder = story ? 'instagram.com/stories/name/123…' : 'instagram.com/p/…';
+  DOM.urlInput.placeholder = story ? 'Story link' : 'Post link';
   document.getElementById('inputHint').textContent = story
     ? 'Copy the link to one active Story. Instagram may require sign-in.'
     : 'Copy a public photo, video or carousel link. You can save each available item.';
@@ -174,7 +174,7 @@ async function pasteFromClipboard() {
         DOM.urlInput.value = text.trim();
         updateUrlDetectionUI();
         showToast('Link pasted', 'success');
-        DOM.urlInput.focus();
+        DOM.urlInput.blur();
         return;
       }
     }
@@ -215,6 +215,7 @@ function showError(title, message) {
   DOM.errorTitle.textContent = title || 'Extraction Failed';
   DOM.errorMessage.textContent = message || 'Could not parse media from URL. Ensure video is public.';
   DOM.errorBanner.style.display = 'flex';
+  DOM.errorBanner.scrollIntoView({ block: 'nearest' });
 }
 
 function hideError() {
@@ -254,6 +255,8 @@ async function handleDownloadSubmit(e) {
     return;
   }
 
+  // Release the on-screen keyboard before scrolling to a result or error.
+  DOM.urlInput.blur();
   if (AppState.instagramMode === 'story' && !/instagram\.com\/stories\/[\w.]+\/\d+/i.test(url)) {
     showError('Story link needed', 'Copy a link to one Story, including the number after the username.');
     return;
@@ -560,7 +563,7 @@ function updateHistoryUI() {
         <div class="history-item-title"></div>
         <div class="history-item-sub"></div>
       </div>
-      <button type="button" class="tactile-btn" style="padding: 4px 8px; font-size: 0.72rem;">Load</button>
+      <button type="button" class="tactile-btn" style="padding: 4px 8px; font-size: 0.86rem;">Load</button>
     `;
     el.querySelector('img').src = item.thumbnail || '/assets/icon-192.png';
     el.querySelector('.history-item-title').textContent = item.title;

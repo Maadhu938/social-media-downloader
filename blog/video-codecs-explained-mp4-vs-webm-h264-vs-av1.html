@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 
 <head>
@@ -19,7 +19,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="/assets/touch-icon.png">
   <link rel="manifest" href="/manifest.json">
   <link rel="stylesheet" href="/style.css">
-  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "MP4, WebM, H.264 and AV1 explained", "description": "Why two files with the same extension can play differently on the same device.", "image": "https://reel.savemanager.site/images/codecs.webp", "dateModified": "2026-12-18", "mainEntityOfPage": "https://reel.savemanager.site/blog/video-codecs-explained-mp4-vs-webm-h264-vs-av1"}</script>
+  <script type="application/ld+json">{"@context": "https://schema.org", "@type": "Article", "headline": "MP4, WebM, H.264 and AV1 explained", "description": "Why two files with the same extension can play differently on the same device.", "image": "https://reel.savemanager.site/images/codecs.webp", "dateModified": "2026-12-18", "mainEntityOfPage": "https://reel.savemanager.site/blog/video-codecs-explained-mp4-vs-webm-h264-vs-av1", "wordCount": 739}</script>
 </head>
 
 <body>
@@ -54,13 +54,31 @@
         <p>Two files end in <code>.mp4</code>. One plays on your TV and the other shows a black screen with sound. The extension tells you how the tracks are packaged. To diagnose the problem, you need to look at the tracks inside.</p>
         <h2>MP4 and WebM are containers</h2>
         <p>A container holds tracks and timing information so a player can put the picture and sound together. An MP4 can contain H.264 video and AAC audio, for example. A WebM file might contain VP9 video and Opus audio, or just an Opus soundtrack.</p>
+        <p>Think about what happens when you drag the playhead to the middle of a movie. The player needs to find the right part of the file, work out which picture to display and start the sound at the same point. Reading that map is one job. Turning the compressed tracks into visible frames and audible sound is another. A device can handle the first job and still struggle with the second.</p>
+        <p>That distinction helps when an editor accepts an MP4 but shows only a waveform. It has found and read the audio. Now you have a specific question to investigate. Which video format is inside, and can this version of the editor decode it? <a href="https://developer.mozilla.org/en-US/docs/Web/Media/Guides/Formats/Containers">MDN’s container guide</a> lists the kinds of tracks common containers can hold.</p>
         <h2>H.264 and AV1 describe the picture</h2>
         <p>A video codec determines how the picture is encoded and decoded. H.264 is a useful first choice for older playback devices. AV1 can preserve detail at a lower bitrate, though an older device may struggle to decode it smoothly. The actual result depends on the encoder settings and the scene.</p>
+        <h3>What about the sound?</h3>
+        <p>AAC and Opus are audio codecs. You might encounter AAC inside an M4A file or as the soundtrack to an MP4 video. Opus often appears in WebM files. A player that understands the picture may still be missing support for the accompanying audio.</p>
+        <p>For example, imagine two versions of a concert. Your phone plays both. The living-room TV plays the first, but the second shows the band performing in silence. Try the first file again with the same output device. If the sound comes back, comparing the audio formats is more useful than adjusting the brightness, resolution or picture mode.</p>
         <h2>Read the file information</h2>
-        <p>Open a player that shows media information. Note the video codec, audio codec and resolution for both files. If the working MP4 shows H.264 and the other shows AV1, try the second file in another player that supports AV1. If the picture works but the sound doesn’t, compare the audio entries too.</p>
+        <p>Open a player that shows media information. Note the video codec, audio codec and resolution for both files. If the working MP4 shows H.264 and the other shows AV1, try the second file in another player that supports AV1. If the picture works but the sound doesn’t, compare the audio entries too. The <a href="/blog/youtube-video-with-sound">sound troubleshooting guide</a> covers silent tracks and playback delays.</p>
+        <h3>A precise check with ffprobe</h3>
+        <p>On a computer with FFmpeg installed, open a terminal in the folder containing the file. Replace the filename below with yours, keeping the quotation marks if it has spaces. This command reads the stream information without changing the file.</p>
+        <p><code>ffprobe -v error -show_entries stream=index,codec_type,codec_name,width,height -of compact=p=0 "lesson.mp4"</code></p>
+        <p>Look for an entry containing <code>codec_type=video</code>. Its <code>codec_name</code> might be <code>h264</code> or <code>av1</code>. A second entry with <code>codec_type=audio</code> identifies the soundtrack. The order of those entries can vary. Run the same command on the working file and compare the names side by side.</p>
+        <p>If both report the same codecs, check the dimensions. A player might handle a 1,920 by 1,080 file smoothly and struggle with a much larger frame. You can find additional inspection options in the <a href="https://ffmpeg.org/ffprobe.html">ffprobe documentation</a>.</p>
         <h2>When changing the extension won’t help</h2>
         <p>Renaming a WebM file to MP4 leaves the tracks untouched. Repackaging can help when the player accepts the codecs but expects another container. If the player can’t decode the video, choose a compatible version or convert a copy. Keep the source file so you can try other settings later.</p>
-      </div>
+        <h3>Keep the quality you already have</h3>
+        <p>Repackaging copies the selected tracks without encoding them again. Converting to a different video codec usually takes longer and can lose detail. If you only need to watch the clip once on a computer, a player that reads the existing format may save you that extra step.</p>
+        <p>For the two MP4s on the TV, try a short sample before converting an entire movie. Use the working file as your reference for resolution and codecs. Test the sample on the TV, skip ahead and listen to the dialogue. If the sample works, you have a useful set of export settings for that particular screen.</p>
+        <h2>VP9 and what you might see from YouTube</h2>
+        <p>YouTube has used VP9 widely for several years. If you download a video at a standard resolution and check its codec, VP9 is a common result. It plays without problems on most modern browsers and phones. Older smart TVs and some car entertainment systems may not support it. If a file plays on your laptop but not on the TV, VP9 is one of the first things to check. A player like VLC can confirm the codec in a few seconds from the media information screen.</p>
+        <h2>When an editor accepts the file but the preview is wrong</h2>
+        <p>Video editing software sometimes uses a software decoder for formats that the graphics card does not handle natively. This can make the preview choppy or show color shifts even when the file is completely intact. Before concluding that the download is damaged, export a short section and play it in a separate player. If the exported clip looks correct, the issue is in the preview rendering, not the source file. Lowering the preview quality in the editor settings often resolves this without affecting the final export.</p>
+        <h2>H.265 and why it is less common for downloads</h2>
+        <p>H.265, also called HEVC, compresses video more efficiently than H.264. Some cameras record in H.265, and Apple devices use it for photos and videos. Browser support is inconsistent because of licensing costs, so platforms tend to use H.264 or AV1 for streaming and downloads. If a file you recorded on an iPhone does not play in a browser or an older player, H.265 is a likely reason. Converting to H.264 for sharing is straightforward in most editing apps and usually produces a compatible file at a reasonable size.</p>      </div>
     </article>
   </main>
 

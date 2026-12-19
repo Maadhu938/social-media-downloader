@@ -4,7 +4,7 @@
  * Caches the application shell and same-origin static assets.
  */
 
-const CACHE_NAME = 'clipharbor-pwa-v1';
+const CACHE_NAME = 'clipharbor-pwa-v2';
 
 const PRECACHE_ASSETS = [
   '/',
@@ -111,3 +111,4 @@ self.addEventListener('fetch', (event) => {
     })
   );
 });
+
