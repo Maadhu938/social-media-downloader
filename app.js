@@ -449,6 +449,22 @@ function setPreview(media, audioOnly) {
   audio.addEventListener('error', fallback, options);
 }
 
+const desktopSave = document.getElementById('desktopSave');
+const useDesktop = document.getElementById('useDesktop');
+desktopSave.open = location.hash === '#desktop';
+
+function desktopRequest(link, type, format) {
+  const params = new URL(link.href).searchParams;
+  return {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      type, format, source: params.get(type === 'audio' ? 'url' : 'video_url'),
+      audio: params.get('audio_url')
+    })
+  };
+}
+
 function alternateProcessor(opt) {
   if (!opt?.fallbackBackend || !opt.proxyUrl) return null;
   const url = new URL(opt.proxyUrl, location.href);
@@ -465,20 +481,21 @@ async function saveMedia(link, media, opt, type) {
   link.setAttribute('aria-busy', 'true');
   caption.textContent = 'Saving…';
   const video = type === 'video';
+  const desktop = media.platform === 'youtube' && useDesktop.checked;
   status(video ? 'Preparing video with sound. Keep this page open.' : 'Preparing audio. Keep this page open.');
   try {
     // Stream large movies straight to disk where the browser supports it.
     const destination = video && window.showSaveFilePicker
       ? await window.showSaveFilePicker({ suggestedName: link.download }) : null;
     let response;
-    const sources = [link.href];
+    const sources = desktop ? ['http://127.0.0.1:18798/save'] : [link.href];
     const alternate = alternateProcessor(opt);
-    if (alternate) sources.push(alternate);
-    if (opt.alternateUrl) sources.push(opt.alternateUrl);
+    if (!desktop && alternate) sources.push(alternate);
+    if (!desktop && opt.alternateUrl) sources.push(opt.alternateUrl);
     let firstError;
     for (const url of sources) {
       try {
-        response = await fetch(url);
+        response = await fetch(url, desktop ? desktopRequest(link, type, opt.format) : undefined);
         if (response.status === 422) {
           const details = await response.json().catch(() => null);
           return status(details?.detail || 'A required track is missing. Try another format.');
@@ -511,7 +528,15 @@ async function saveMedia(link, media, opt, type) {
     status(destination ? 'Video saved.' : 'File ready. Check your downloads.');
   } catch (err) {
     if (err.name === 'AbortError') return status('Save canceled.');
-    status(err instanceof TypeError ? 'Download interrupted. Extract the link again.' : err.message);
+    if (desktop && err instanceof TypeError) {
+      return status('Could not reach desktop FFmpeg. Start the helper and allow local network access, then try Save again.');
+    }
+    if (!desktop && media.platform === 'youtube' && link.isConnected && AppState.currentMedia === media) {
+      desktopSave.open = true;
+      status('Online saving failed. Start desktop FFmpeg, check the box above and try Save again.');
+    } else {
+      status(err instanceof TypeError ? 'Download interrupted. Extract the link again.' : err.message);
+    }
     if (!video && opt.alternateUrl && link.isConnected && AppState.currentMedia === media) {
       const direct = document.createElement('a');
       direct.href = opt.url;
@@ -527,6 +552,7 @@ async function saveMedia(link, media, opt, type) {
 }
 
 function renderDownloadOptions(media) {
+  desktopSave.hidden = media.platform !== 'youtube';
   const grid = DOM.downloadOptionsGrid;
   const controls = DOM.formatSwitch;
   controls.replaceChildren();

@@ -226,6 +226,10 @@ h1 em { font: italic 440 1.04em/1 var(--serif); letter-spacing: -.045em; }
 .studio-bottom-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .studio-bottom-actions button { background: none; padding: 8px; color: var(--accent-light); }
 .download-status:not(:empty) { margin-top: 15px; }
+#desktopSave { margin-top: 14px; font-size: .95rem; color: var(--text-mid); }
+#desktopSave summary, #desktopSave label, #desktopSave a { cursor: pointer; color: var(--accent-light); }
+#desktopSave p { margin: 10px 0; }
+#desktopSave input { appearance: auto; accent-color: var(--accent-light); }
 
 /* History / Media Vault Drawer */
 .history-drawer {

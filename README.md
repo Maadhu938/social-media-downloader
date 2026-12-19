@@ -70,6 +70,17 @@ python -m unittest discover -s backend -p "test_*.py"
 
 ---
 
+## Desktop downloads
+
+If a YouTube track plays in the browser but the cloud processors cannot read it, you can use FFmpeg on the same computer as your browser. This requires Python 3.11+ and the backend dependencies. From a local checkout of this repository, run `python -m pip install -r backend/requirements.txt` once. FFmpeg can be on PATH or provided by imageio-ffmpeg.
+
+1. Double-click `ClipHarbor.cmd` on Windows or run `python -m backend.desktop` in the project directory. Keep that terminal open.
+2. Open [ClipHarbor](https://clipharbor.maadhuapps.tech/#desktop) in Chrome on that computer and extract your YouTube link.
+3. Under **Save with desktop FFmpeg**, check **Use this computer for YouTube downloads**. Click **Save** for a video or an Audio Only track. Allow local network access if Chrome asks.
+4. Press Ctrl+C in the terminal when finished.
+
+The helper listens only on 127.0.0.1 port 18798. It accepts direct YouTube track URLs from the production site, processes temporary files locally and returns the output to the browser. It does not handle playlists. The checkbox resets on reload.
+
 ## ☁️ How to Deploy to Vercel
 
 Deploy the Python service separately and configure YTDLP_BACKEND_URL before publishing the frontend.
