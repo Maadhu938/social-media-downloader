@@ -10,10 +10,16 @@ export function instagramLink(url) {
     if (!/(^|\.)instagram\.com$|^ig\.me$/.test(host) || !/^https?:$/.test(parsed.protocol)) return null;
     const path = parsed.pathname.replace(/\/+$/, '');
     // Share links: /share/reel/xxx, /share/p/xxx, /s/xxx
-    const share = path.match(/^\/share\/(reel|reels|tv|p)\/([\w-]+)$/i) || path.match(/^\/s\/([\w-]+)$/i);
+    const share = path.match(/^\/share\/(reel|reels|tv|p)\/([\w-]+)$/i)
+      || path.match(/^\/share\/([\w-]+)$/i)
+      || path.match(/^\/s\/([\w-]+)$/i);
     if (share) {
-      const kind = share[1] ? (share[1] === 'p' ? 'post' : 'reel') : 'reel';
-      return { kind, id: share[share.length - 1] };
+      if (share[2]) {
+        // /share/reel/xxx or /share/p/xxx
+        return { kind: share[1] === 'p' ? 'post' : 'reel', id: share[2] };
+      }
+      // /share/xxx or /s/xxx — default to reel
+      return { kind: 'reel', id: share[1] };
     }
     // Story: /stories/username/123456789 (optional trailing slash)
     const story = path.match(/^\/stories\/(?!highlights\/)([\w.]+)\/(\d+)(\/\d+)?$/i);
