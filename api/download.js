@@ -239,8 +239,21 @@ export default async function handler(req, res) {
       mediaData = await extractViaMobileApi(ig);
     }
 
-    // Step 2: RapidAPI - preferred for YouTube/TikTok/Twitter when backend is unavailable.
-    // Tried before yt-dlp backend so users never see raw yt-dlp errors when RapidAPI works.
+    // Step 2: yt-dlp backend FIRST for YouTube — only it pairs video+audio for muxing.
+    // RapidAPI returns video-only YouTube URLs that fail at ffmpeg.
+    if (!mediaData && platform === 'youtube') {
+      const ytdlpResult = await fetchFromYtDlpBackend(url);
+      if (ytdlpResult?.data) {
+        mediaData = ytdlpResult.data;
+      } else if (ytdlpResult?.error) {
+        nativeError = new Error(sanitizeError(ytdlpResult.error));
+        if (ytdlpResult.error.includes('restriction') || ytdlpResult.error.includes('Private')) {
+          throw nativeError;
+        }
+      }
+    }
+
+    // Step 3: RapidAPI - fallback for YouTube, primary for TikTok/Twitter/Facebook/Instagram when backend down.
     if (!mediaData && process.env.RAPIDAPI_KEY) {
       try {
         const rapidData = await fetchFromRapidApi(url, platform);
@@ -252,8 +265,8 @@ export default async function handler(req, res) {
       }
     }
 
-    // Step 3: yt-dlp backend - handles YouTube muxing, TikTok, Twitter, etc.
-    if (!mediaData) {
+    // Step 4: yt-dlp backend - handles TikTok, Twitter, etc. (not YouTube, already tried above)
+    if (!mediaData && platform !== 'youtube') {
       const ytdlpResult = await fetchFromYtDlpBackend(url);
       if (ytdlpResult?.data) {
         mediaData = ytdlpResult.data;
