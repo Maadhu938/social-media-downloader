@@ -6,10 +6,20 @@
 export function instagramLink(url) {
   try {
     const parsed = new URL(url);
-    if (!/(^|\.)instagram\.com$/i.test(parsed.hostname) || !/^https?:$/.test(parsed.protocol)) return null;
-    const story = parsed.pathname.match(/^\/stories\/(?!highlights\/)([\w.]+)\/(\d+)\/?$/i);
+    const host = parsed.hostname.toLowerCase();
+    if (!/(^|\.)instagram\.com$|^ig\.me$/.test(host) || !/^https?:$/.test(parsed.protocol)) return null;
+    const path = parsed.pathname.replace(/\/+$/, '');
+    // Share links: /share/reel/xxx, /share/p/xxx, /s/xxx
+    const share = path.match(/^\/share\/(reel|reels|tv|p)\/([\w-]+)$/i) || path.match(/^\/s\/([\w-]+)$/i);
+    if (share) {
+      const kind = share[1] ? (share[1] === 'p' ? 'post' : 'reel') : 'reel';
+      return { kind, id: share[share.length - 1] };
+    }
+    // Story: /stories/username/123456789 (optional trailing slash)
+    const story = path.match(/^\/stories\/(?!highlights\/)([\w.]+)\/(\d+)(\/\d+)?$/i);
     if (story) return { kind: 'story', id: story[2], username: story[1] };
-    const post = parsed.pathname.match(/^\/(?:[\w.]+\/)?(p|reels?|tv)\/([\w-]+)\/?$/i);
+    // Post/reel: /p/xxx, /reel/xxx, /reels/xxx, /tv/xxx, optionally /username/ prefix
+    const post = path.match(/^\/(?:[\w.]+\/)?(p|reels?|tv)\/([\w-]+)(\/\d+)?$/i);
     if (post) return { kind: post[1] === 'p' ? 'post' : 'reel', id: post[2] };
   } catch {}
   return null;
