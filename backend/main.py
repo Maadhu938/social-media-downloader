@@ -103,85 +103,113 @@ def get_ffmpeg_binary() -> str:
     except Exception:
         return "ffmpeg"
 
+INSTAGRAM_DOMAINS = ["instagram.com", "www.instagram.com", "i.instagram.com", "b.instagram.com", "cdinstagram.com"]
+YOUTUBE_DOMAINS = ["youtube.com", "www.youtube.com", "youtubei.googleapis.com", "googlevideo.com", "youtubekids.com"]
+
+
+def _parse_netscape_lines(raw: str) -> list[tuple[str, str, str, bool]]:
+    """Parse Netscape cookie lines into (name, value, domain, secure) tuples."""
+    entries = []
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) >= 7:
+            domain, _include, _path, secure, _expiry, name, value = parts[:7]
+            entries.append((name, value, domain, secure.upper() == "TRUE"))
+    return entries
+
+
+def _parse_env_cookies(env_val: str, fallback_domains: list[str]) -> list[tuple[str, str, str, bool]]:
+    """Parse an env cookie string into (name, value, domain, secure) tuples."""
+    env_val = env_val.strip()
+    if not env_val:
+        return []
+
+    entries: list[tuple[str, str, str, bool]] = []
+
+    # Netscape format: already carries real domains
+    if env_val.startswith("# Netscape") or "\tTRUE\t" in env_val or "\tFALSE\t" in env_val:
+        entries.extend(_parse_netscape_lines(env_val))
+        if entries:
+            return entries
+
+    # JSON format from browser extensions: preserve each cookie's domain
+    if env_val.startswith("[") and env_val.endswith("]"):
+        try:
+            items = json.loads(env_val)
+            for item in items:
+                name, value = item.get("name"), item.get("value")
+                if name and value:
+                    domain = item.get("domain") or fallback_domains[0]
+                    entries.append((name, value.strip('"\' ;'), domain.lstrip("."), True))
+            if entries:
+                return entries
+        except Exception:
+            pass
+
+    # Key-value pairs ("sessionid=...; ds_user_id=...")
+    cookies_dict = {}
+    if "=" in env_val:
+        for part in env_val.split(";"):
+            if "=" in part:
+                k, v = part.strip().split("=", 1)
+                k, v = k.strip(), v.strip()
+                if k and v:
+                    cookies_dict[k] = v
+
+    # Bare sessionid token
+    if not cookies_dict and len(env_val) > 10 and " " not in env_val:
+        cookies_dict["sessionid"] = env_val
+
+    for name, value in cookies_dict.items():
+        clean = value.strip('"\' ;')
+        for domain in fallback_domains:
+            entries.append((name, clean, domain, True))
+    return entries
+
+
+def _write_cookie_file(entries: list[tuple[str, str, str, bool]]) -> str | None:
+    """Write cookie tuples to a Netscape file in the temp dir; returns path or None."""
+    if not entries:
+        return None
+    expiry = int(time.time()) + 31536000
+    lines = [
+        "# Netscape HTTP Cookie File",
+        "# http://curl.haxx.se/rfc/cookie_spec.html",
+        "# This is a generated file!  Do not edit.",
+        "",
+    ]
+    for name, value, domain, secure in entries:
+        lines.append(f"{domain}\tTRUE\t/\t{str(secure).upper()}\t{expiry}\t{name}\t{value}")
+    target_path = os.path.join(tempfile.gettempdir(), "cookies.txt")
+    with open(target_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return target_path
+
+
 def ensure_cookie_file() -> str | None:
     """
     Ensures a valid Netscape-formatted cookie file exists.
     Checks:
     1. Local cookies.txt
-    2. INSTAGRAM_COOKIE or INSTAGRAM_SESSIONID environment variable:
-       - Netscape format
-       - JSON format from browser extensions
-       - Key-value string (sessionid=...; ds_user_id=...)
-       - Raw sessionid token
+    2. INSTAGRAM_COOKIE or INSTAGRAM_SESSIONID environment variable (Instagram domains)
+    3. YOUTUBE_COOKIE environment variable (YouTube/Google domains)
+    Supports Netscape format, JSON format from extensions, key-value pairs, and bare tokens.
     """
     if os.path.exists("cookies.txt"):
         return "cookies.txt"
 
-    cookie_str = os.environ.get("INSTAGRAM_COOKIE") or os.environ.get("INSTAGRAM_SESSIONID")
-    if not cookie_str:
-        return None
+    entries: list[tuple[str, str, str, bool]] = []
+    instagram = os.environ.get("INSTAGRAM_COOKIE") or os.environ.get("INSTAGRAM_SESSIONID")
+    if instagram:
+        entries.extend(_parse_env_cookies(instagram, INSTAGRAM_DOMAINS))
+    youtube = os.environ.get("YOUTUBE_COOKIE")
+    if youtube:
+        entries.extend(_parse_env_cookies(youtube, YOUTUBE_DOMAINS))
 
-    target_path = os.path.join(tempfile.gettempdir(), "ig_cookies.txt")
-    cookie_str = cookie_str.strip()
-
-    # Case 1: Already Netscape format
-    if cookie_str.startswith("# Netscape") or "\tTRUE\t" in cookie_str:
-        with open(target_path, "w", encoding="utf-8") as f:
-            f.write(cookie_str)
-        return target_path
-
-    cookies_dict = {}
-
-    # Case 2: JSON format from extension
-    if cookie_str.startswith("[") and cookie_str.endswith("]"):
-        try:
-            items = json.loads(cookie_str)
-            for item in items:
-                n = item.get("name")
-                v = item.get("value")
-                if n and v:
-                    cookies_dict[n] = v
-        except Exception:
-            pass
-
-    # Case 3: Key-Value pairs ("sessionid=...; ds_user_id=...")
-    if not cookies_dict and ("=" in cookie_str):
-        parts = cookie_str.split(";")
-        for part in parts:
-            if "=" in part:
-                k, v = part.strip().split("=", 1)
-                k = k.strip()
-                v = v.strip()
-                if k and v:
-                    cookies_dict[k] = v
-
-    # Case 4: Bare sessionid string
-    if not cookies_dict and len(cookie_str) > 10 and " " not in cookie_str:
-        cookies_dict["sessionid"] = cookie_str
-
-    if not cookies_dict:
-        return None
-
-    # Write out Netscape HTTP Cookie File
-    expiry = int(time.time()) + 31536000  # 1 year
-    lines = [
-        "# Netscape HTTP Cookie File",
-        "# http://curl.haxx.se/rfc/cookie_spec.html",
-        "# This is a generated file!  Do not edit.",
-        ""
-    ]
-
-    for name, value in cookies_dict.items():
-        clean_val = value.strip('"\' ;')
-        lines.append(f".instagram.com\tTRUE\t/\tTRUE\t{expiry}\t{name}\t{clean_val}")
-        lines.append(f"www.instagram.com\tFALSE\t/\tTRUE\t{expiry}\t{name}\t{clean_val}")
-        lines.append(f"i.instagram.com\tFALSE\t/\tTRUE\t{expiry}\t{name}\t{clean_val}")
-
-    content = "\n".join(lines) + "\n"
-    with open(target_path, "w", encoding="utf-8") as f:
-        f.write(content)
-
-    return target_path
+    return _write_cookie_file(entries)
 
 @app.api_route("/", methods=["GET", "HEAD", "OPTIONS", "POST"])
 @app.api_route("/health", methods=["GET", "HEAD", "OPTIONS", "POST"])
