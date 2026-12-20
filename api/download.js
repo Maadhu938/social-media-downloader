@@ -116,8 +116,17 @@ export function prepareDownloads(media, platform, backend = getBackendUrl()) {
   const nested = youtubeMux && new URL(youtubeMux.url).searchParams;
   const audioSource = source?.url || (nested && (nested.get('audio_url') || nested.get('video_url')));
   if (audioSource && !valid.some(o => o.type === 'audio')) {
-    const params = new URLSearchParams({ url: audioSource, filename: platform + '_' + (media.id || 'media') + '_audio.mp3' });
-    valid.push({ type: 'audio', label: 'Audio Only', format: 'mp3', url: backend + '/audio?' + params });
+    // Prefer copy-based audio (m4a/webm) over mp3 re-encoding for speed.
+    let audioFormat = 'mp3';
+    try {
+      const aq = new URL(audioSource).searchParams;
+      const mime = aq.get('mime') || '';
+      const itag = aq.get('itag') || '';
+      if (mime === 'audio/webm' || ['251', '141', '140'].includes(itag)) audioFormat = 'webm';
+      else if (mime === 'audio/mp4' || ['140', '139'].includes(itag)) audioFormat = 'm4a';
+    } catch { /* keep mp3 */ }
+    const params = new URLSearchParams({ url: audioSource, format: audioFormat, filename: platform + '_' + (media.id || 'media') + '_audio.' + audioFormat });
+    valid.push({ type: 'audio', label: 'Audio Only', format: audioFormat, url: backend + '/audio?' + params });
   }
 
   media.downloadOptions = valid.map((opt, idx) => {
