@@ -138,6 +138,13 @@ export function prepareDownloads(media, platform, backend = getBackendUrl()) {
     let url = new URL(opt.url);
     // Native, legacy and third-party video results must also pass the required audio map.
     if (platform === 'youtube' && opt.type === 'video') {
+      // Progressive single-file video: already a direct passthrough, keep it.
+      if (url.pathname === '/stream' && url.hostname === new URL(backend).hostname) {
+        const quality = opt.quality || 'Original';
+        const vformat = opt.format || 'mp4';
+        return { type: 'video', quality, format: vformat, hasAudio: true, label: quality + ' Video with sound',
+          filename, sizeEstimate: opt.sizeEstimate || null, url: url.href, proxyUrl: url.href };
+      }
       if (url.pathname !== '/mux' || url.hostname !== new URL(backend).hostname) {
         if (!/(^|\.)googlevideo\.com$/i.test(url.hostname)) return null;
         url = new URL(backend + '/mux');
@@ -157,7 +164,7 @@ export function prepareDownloads(media, platform, backend = getBackendUrl()) {
       return { ...opt, filename, label: 'Audio Only', proxyUrl: backend + '/audio?' + params,
         alternateUrl: '/api/proxy?' + new URLSearchParams({ url: opt.url, filename }) };
     }
-    const processed = /^\/(audio|mux)$/.test(url.pathname) && url.hostname === new URL(backend).hostname;
+    const processed = /^\/(audio|mux|stream)$/.test(url.pathname) && url.hostname === new URL(backend).hostname;
     // Use the configured external scheme, including behind a TLS-terminating proxy.
     const proxyUrl = processed ? backend + url.pathname + url.search
       : '/api/proxy?' + new URLSearchParams({ url: opt.url, filename });
@@ -169,10 +176,18 @@ export function prepareDownloads(media, platform, backend = getBackendUrl()) {
   if (platform === 'youtube' && playable.length) {
     // Never send the first raw adaptive video stream to the player on its own.
     const preview = playable.find(v => v.quality === '360p') || playable.at(-1);
-    const input = new URL(preview.url).searchParams;
-    media.videoUrl = input.get('video_url');
-    media.previewAudioUrl = input.get('audio_url');
-    media.previewMuxUrl = preview.url + '&preview=1';
+    const pul = new URL(preview.url);
+    if (pul.pathname === '/stream' && pul.hostname === new URL(backend).hostname) {
+      // Progressive passthrough already has audio; play it directly.
+      media.videoUrl = pul.searchParams.get('url') || preview.url;
+      media.previewAudioUrl = null;
+      media.previewMuxUrl = null;
+    } else {
+      const input = pul.searchParams;
+      media.videoUrl = input.get('video_url');
+      media.previewAudioUrl = input.get('audio_url');
+      media.previewMuxUrl = preview.url + '&preview=1';
+    }
   }
   if (platform === 'youtube' && !media.downloadOptions.some(o => o.type !== 'image')) {
     throw new Error('No YouTube video with sound was available for this link.');

@@ -6,9 +6,10 @@ Includes support for authenticated sessions (cookies) and DASH stream muxing.
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
+from http.cookiejar import MozillaCookieJar
 import yt_dlp
 from yt_dlp.extractor.instagram import InstagramIE, InstagramStoryIE
 import os
@@ -20,7 +21,7 @@ import tempfile
 import subprocess
 import logging
 from urllib.parse import parse_qs, urlencode, urlsplit
-from urllib.request import HTTPRedirectHandler, Request as MediaRequest, build_opener
+from urllib.request import HTTPRedirectHandler, Request as MediaRequest, build_opener, HTTPCookieProcessor
 from urllib.error import HTTPError, URLError
 from http.client import HTTPException as HTTPClientError
 
@@ -432,6 +433,62 @@ def mux_streams(video_url: str, audio_url: str | None = None, filename: str = "v
     return render_file(inputs, output, filename, "mp4", "video/mp4", inline=preview)
 
 
+STREAM_MIME = {
+    ".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".mkv": "video/x-matroska",
+    ".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".aac": "audio/aac", ".opus": "audio/opus",
+    ".ogg": "audio/ogg", ".oga": "audio/ogg", ".wav": "audio/wav", ".flac": "audio/flac",
+    ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
+    ".gif": "image/gif",
+}
+
+
+@app.get("/stream")
+def stream(url: str, filename: str = "file"):
+    """Proxy a direct media URL to the client with no temp staging and no ffmpeg.
+
+    Used for progressive video and audio-only tracks so the client downloads at
+    source speed instead of a full staged/re-encoded round trip.
+    """
+    if not media_origin(url):
+        raise HTTPException(400, "Invalid media URL.")
+    safe_name = re.sub(r'[\\/:*?"<>|\r\n]', "_", filename)[:120] or "file"
+    ext = os.path.splitext(safe_name)[1].lower() or ".mp4"
+    mime = STREAM_MIME.get(ext, "application/octet-stream")
+
+    opener = build_opener(HTTPRedirectHandler())
+    cookie_path = ensure_cookie_file()
+    if cookie_path:
+        try:
+            jar = MozillaCookieJar(cookie_path)
+            jar.load(ignore_discard=True, ignore_expires=True)
+            opener.add_handler(HTTPCookieProcessor(jar))
+        except Exception:
+            pass
+    req = MediaRequest(url, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://www.youtube.com/"})
+    try:
+        resp = opener.open(req, timeout=30)
+    except HTTPError as exc:
+        raise HTTPException(502, f"The media host returned HTTP {exc.code}. Extract a fresh link.") from None
+    except (URLError, TimeoutError, OSError):
+        raise HTTPException(502, "Could not reach the media source. Try again.") from None
+
+    def iter_chunks():
+        try:
+            while True:
+                chunk = resp.read(256 * 1024)
+                if not chunk:
+                    break
+                yield chunk
+        finally:
+            resp.close()
+
+    headers = {"Content-Disposition": f"attachment; filename=\"{safe_name}\""}
+    length = resp.headers.get("Content-Length")
+    if length and length.isdigit():
+        headers["Content-Length"] = length
+    return StreamingResponse(iter_chunks(), media_type=mime, headers=headers)
+
+
 AUDIO_EXTENSIONS = {"m4a", "mp3", "aac", "opus", "wav", "ogg", "flac", "weba", "mka"}
 
 
@@ -520,15 +577,23 @@ def build_media(info, platform, base_url):
         pair = pair_source if video_only and pair_source and media_origin(pair_source["url"]) and media_origin(url) else None
         if platform == "youtube" and ((video_only and not pair) or not media_origin(url)):
             continue
-        processed = platform == "youtube" or bool(pair) or is_manifest(fmt)
-        if processed:
-            params = {"video_url": url, "filename": f"{platform}_{media_id}_{quality}.mp4"}
-            if platform == "youtube":
-                params["require_audio"] = "1"
-            if pair:
-                params["audio_url"] = pair["url"]
-            url = f"{base_url}/mux?{urlencode(params)}"
-            ext = "mp4"
+        progressive = (platform == "youtube" and not video_only and not is_manifest(fmt)
+                      and media_origin(url) and fmt.get("vcodec") not in (None, "none"))
+        processed = False
+        if progressive:
+            processed = True
+            params = {"url": url, "filename": f"{platform}_{media_id}_{quality}.{ext}"}
+            url = f"{base_url}/stream?{urlencode(params)}"
+        else:
+            processed = platform == "youtube" or bool(pair) or is_manifest(fmt)
+            if processed:
+                params = {"video_url": url, "filename": f"{platform}_{media_id}_{quality}.mp4"}
+                if platform == "youtube":
+                    params["require_audio"] = "1"
+                if pair:
+                    params["audio_url"] = pair["url"]
+                url = f"{base_url}/mux?{urlencode(params)}"
+                ext = "mp4"
         has_audio = bool(pair) or not video_only
         seen.add(height)
         options.append({"type": "video", "label": f"{quality} Video" if has_audio else f"{quality} Video Only",
@@ -545,12 +610,15 @@ def build_media(info, platform, base_url):
         transcode = not best_audio or is_manifest(source)
         if transcode:
             ext = "mp3"
-        use_backend = transcode or (platform == "youtube" and ext in ("webm", "m4a"))
-        if use_backend and media_origin(url):
-            params = {"url": url, "format": ext, "filename": f"{platform}_{media_id}_audio.{ext}"}
-            url = f"{base_url}/audio?{urlencode(params)}"
-        elif transcode:
-            url = None
+        if transcode:
+            if media_origin(url):
+                params = {"url": url, "format": "mp3", "filename": f"{platform}_{media_id}_audio.mp3"}
+                url = f"{base_url}/audio?{urlencode(params)}"
+            else:
+                url = None
+        elif media_origin(url):
+            params = {"url": url, "filename": f"{platform}_{media_id}_audio.{ext}"}
+            url = f"{base_url}/stream?{urlencode(params)}"
         if url:
             bitrate = source.get("abr") or source.get("tbr")
             options.append({"type": "audio", "label": "Audio Only", "format": ext, "url": url,
