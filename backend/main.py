@@ -196,6 +196,7 @@ def health_check():
         "service": "ClipHarbor yt-dlp Engine",
         "yt_dlp_version": yt_dlp.version.__version__,
         "has_cookies": bool(cookie_path),
+        "has_po_token": bool(os.environ.get("PO_TOKEN")),
         "has_ffmpeg": bool(shutil.which(ffmpeg_bin) or os.path.exists(ffmpeg_bin)),
         "js_runtimes": {name: cfg.get("path") for name, cfg in js.items()},
     }
