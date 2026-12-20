@@ -72,6 +72,12 @@ python -m unittest discover -s backend -p "test_*.py"
 
 ---
 
+## YouTube online downloads
+
+Online Save requests use [WebDownloader](https://save.brianrianrehan.com/docs) to prepare MP4 or MP3 files. If audio job creation fails, ClipHarbor requests a full MP3 from [Samplecut](https://samplecut.app/guides/free-audio-api). These providers can impose limits or be unavailable. The browser receives temporary download links and hands file transfers to the device.
+
+To verify requests to `/api/youtube-job`, create a Managed Cloudflare Turnstile widget for the site hostname. Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in Vercel Production and redeploy. With neither variable set, verification is disabled. Setting only one disables job creation. The secret stays on the server. Verification applies to online job creation, not local processing or extraction.
+
 ## Desktop downloads
 
 If a YouTube track plays in the browser but the cloud processors cannot read it, you can use FFmpeg on the same computer as your browser. This requires Python 3.11+ and the backend dependencies. From a local checkout of this repository, run `python -m pip install -r backend/requirements.txt` once. FFmpeg can be on PATH or provided by imageio-ffmpeg.

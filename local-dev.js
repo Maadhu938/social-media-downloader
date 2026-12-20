@@ -31,6 +31,7 @@ const PORT = process.env.PORT || 3000;
 
 // Dynamic API handler loaders
 const apiHandlers = {
+  '/api/youtube-job': async () => (await import('./api/youtube-job.js')).default,
   '/api/download': async () => (await import('./api/download.js')).default,
   '/api/instagram': async () => (await import('./api/instagram.js')).default,
   '/api/facebook': async () => (await import('./api/facebook.js')).default,
@@ -130,7 +131,7 @@ const server = http.createServer(async (req, res) => {
   let filePath = path.join(__dirname, safePath);
 
   // Security check: ensure path is within directory
-  if (!filePath.startsWith(__dirname)) {
+  if (!filePath.startsWith(__dirname + path.sep) || safePath.split('/').some(part => part.startsWith('.'))) {
     res.writeHead(403);
     return res.end('Access Denied');
   }

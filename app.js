@@ -597,7 +597,7 @@ async function saveMedia(link, media, opt, type) {
   link.setAttribute('aria-busy', 'true');
   caption.textContent = 'Saving…';
   const video = type === 'video';
-  const desktop = media.platform === 'youtube' && useDesktop.checked;
+  const desktop = media.platform === 'youtube' && !desktopSave.hidden && useDesktop.checked;
   deviceSave.hidden = true;
   const active = () => AppState.currentMedia === media && link.isConnected;
   const id = !desktop && media.platform === 'youtube' && youtubeId(media.originalUrl);
@@ -605,8 +605,16 @@ async function saveMedia(link, media, opt, type) {
   try {
     if (id) {
       try {
-        const { prepareFile } = await import('./assets/youtube-save.js');
-        const file = await prepareFile(id, type, opt.quality, status, active);
+        const { prepareFile, verificationToken } = await import('./assets/youtube-save.js');
+        let token;
+        try {
+          token = await verificationToken(document.getElementById('downloadVerification'), status, active);
+        } catch {
+          return status('Verification unavailable. Reload the page and try again.');
+        }
+        if (!active()) return;
+        status(video ? 'Preparing MP4 with sound…' : 'Preparing MP3…');
+        const file = await prepareFile(id, type, opt.quality, status, active, token);
         if (!active()) return;
         // The provider serves attachments directly. Keep the link for browsers
         // that require another tap after a long asynchronous operation.
@@ -614,15 +622,17 @@ async function saveMedia(link, media, opt, type) {
         ready.href = file.href;
         ready.rel = 'noreferrer';
         ready.download = 'youtube_' + id + (video ? '.mp4' : '.mp3');
-        ready.textContent = 'Download ' + (video ? 'MP4' : 'MP3') + ' (' +
-          (file.bytes / 1048576).toFixed(1) + ' MB)';
+        ready.textContent = 'Download ' + (video ? 'MP4' : 'MP3') +
+          (file.bytes ? ' (' + (file.bytes / 1048576).toFixed(1) + ' MB)' : '');
         status('File ready. If the download hasn’t started, tap below.');
         deviceSave.replaceChildren(ready);
         deviceSave.hidden = false;
         ready.click();
         return;
-      } catch {
+      } catch (error) {
         if (!active()) return;
+        if (error.name === 'SecurityError') return status('Verification failed. Tap Save to try again.');
+        if (media.previewOnly) return status('The download service could not prepare this link. Try again later.');
         deviceOptions(link, video);
         status('Trying another download service…');
       }
@@ -707,7 +717,7 @@ function renderDownloadOptions(media) {
   }
   groups.audio = groups.audio.filter(a => !groups.video.some(v => v.url === a.url)
     && a.label !== 'Audio Track (Original Sound)' && a.label !== 'Audio Only (MP3/AAC)');
-  const online = () => media.platform === 'youtube' && !useDesktop.checked && youtubeId(media.originalUrl);
+  const online = () => media.platform === 'youtube' && (desktopSave.hidden || !useDesktop.checked) && youtubeId(media.originalUrl);
   useDesktop.onchange = () => select(controls.querySelector('[aria-pressed=true]')?.dataset.type || 'video');
 
   function select(type) {
@@ -762,12 +772,21 @@ function renderDownloadOptions(media) {
   if (controls.firstElementChild) select(controls.firstElementChild.dataset.type);
   else if (media.previewOnly) {
     setPreview(media, null, true);
-    DOM.downloadStatus.textContent = 'Download formats are unavailable for this link. ';
-    const retry = document.createElement('button');
-    retry.type = 'button';
-    retry.textContent = 'Try again';
-    retry.onclick = () => handleDownloadSubmit();
-    DOM.downloadStatus.append(retry);
+    // The hosted job API needs only a public video ID, even when format lookup fails.
+    for (const type of ['video','audio']) {
+      const row = document.createElement('div');
+      row.className = 'deck-item-row';
+      const label = type === 'video' ? 'MP4 with sound · Best available' : 'Audio Only · MP3';
+      row.textContent = label;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'tactile-download-link';
+      button.setAttribute('aria-label', 'Save ' + label);
+      button.innerHTML = symbol('arrow_down_to_line') + '<span>Save</span>';
+      button.onclick = () => saveMedia(button, media, {}, type);
+      row.append(button);
+      grid.append(row);
+    }
   }
   else {
     stopPreview();

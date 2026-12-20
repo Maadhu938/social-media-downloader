@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { completedFile, prepareFile } from '../assets/youtube-save.js';
+import handler from '../api/youtube-job.js';
+
+test('Turnstile validates the action and hostname before creating a job', async t => {
+  process.env.TURNSTILE_SITE_KEY = 'public-test';
+  process.env.TURNSTILE_SECRET_KEY = 'private-test';
+  t.after(() => {
+    delete process.env.TURNSTILE_SITE_KEY;
+    delete process.env.TURNSTILE_SECRET_KEY;
+  });
+  const host = 'clipharbor.maadhuapps.tech';
+  const req = {headers:{host},method:'POST',body:{format:'video', quality:'720p',
+    url:'https://www.youtube.com/watch?v=LpXSjf0qD74'}};
+  const res = {setHeader(){},status(code){this.code=code;return this;},json(data){return data;}};
+  let verifiedHost = 'another.example';
+  let jobs = 0;
+  t.mock.method(globalThis,'fetch',async (url, options) => {
+    if (url.includes('siteverify')) {
+      assert.equal(options.body.get('secret'),'private-test');
+      return Response.json({success:true,hostname:verifiedHost,action:'youtube_save'});
+    }
+    jobs++;
+    assert.ok(!options.body.includes('private-test'));
+    return Response.json({success:true,data:{downloadId:'test-123456'}});
+  });
+  assert.deepEqual(await handler({...req,method:'GET'},res),{siteKey:'public-test'});
+  await handler(req,res);
+  assert.equal(res.code,403);
+  req.body.token='test-token';
+  await handler(req,res);
+  assert.equal(res.code,403);
+  assert.equal(jobs,0);
+  verifiedHost=host;
+  await handler(req,res);
+  assert.equal(res.code,200);
+  assert.equal(jobs,1);
+});
+
+const id = 'job-123456';
+const href = 'https://save.brianrianrehan.com/api/download/' + id + '/file?token=example';
+const ready = {status:'completed', sizeBytes:49205616, fileAvailable:true, downloadUrl:href};
+
+test('never start a download for an empty, unfinished or unavailable job', () => {
+  for (const change of [{sizeBytes:0},{sizeBytes:undefined},{status:'converting'},{fileAvailable:false},
+    {downloadUrl:href.split('?')[0]}, {downloadUrl:href.replace(id, 'another')},
+    {downloadUrl:href.replace('save.brianrianrehan.com','invalid.example')}]) {
+    assert.equal(completedFile({...ready,...change}, id), null);
+  }
+  assert.deepEqual(completedFile(ready, id), {href,bytes:49205616});
+});
+
+for (const type of ['audio','video']) {
+  test('YouTube ' + type + ' waits for the completed file', async t => {
+    t.mock.method(globalThis,'setTimeout', fn => { queueMicrotask(fn); });
+    const jobs = [{downloadId:id}, {...ready,status:'converting'}, ready];
+    t.mock.method(globalThis,'fetch',async (url, options) => {
+      if (options.method === 'POST') {
+        const body = JSON.parse(options.body);
+        assert.equal(body.url,'https://www.youtube.com/watch?v=LpXSjf0qD74');
+        assert.equal(body.outputFormat,type === 'video' ? 'mp4' : 'mp3');
+        assert.equal(body.quality,type === 'video' ? '720p' : undefined);
+      } else assert.ok(url.endsWith('/' + id));
+      return Response.json({success:true, data:jobs.shift()});
+    });
+    const file = await prepareFile('LpXSjf0qD74', type, '720p', () => {}, () => true);
+    assert.equal(jobs.length,0);
+    assert.equal(file.href,href);
+  });
+}
