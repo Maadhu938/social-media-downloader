@@ -2,29 +2,28 @@
 const origin = 'https://save.brianrianrehan.com';
 const endpoint = origin + '/api/v1/download';
 
-let loading;
-export async function verificationToken(container, status, active) {
-  const config = await fetch('/api/youtube-job', {cache:'no-store',signal:AbortSignal.timeout(12000)});
+let loading, pending;
+async function renderCheck(container, active) {
+  const config = await fetch('/api/youtube-job', {cache:'no-store',signal:AbortSignal.timeout(8000)});
   if (!config.ok) throw Error('Verification unavailable.');
   const {siteKey} = await config.json();
   if (!siteKey) return '';
-  status('Complete the Cloudflare check to prepare your file.');
   if (!window.turnstile) {
     loading ||= new Promise((resolve,reject) => {
       const script = document.createElement('script');
       script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-      script.onload = resolve;
-      script.onerror = reject;
+      const timer = setTimeout(() => { script.remove(); reject(Error('Cloudflare did not load.')); }, 10000);
+      script.onload = () => { clearTimeout(timer); resolve(); };
+      script.onerror = () => { clearTimeout(timer); script.remove(); reject(Error('Cloudflare unavailable.')); };
       document.head.append(script);
     });
     try { await loading; } catch (error) { loading = null; throw error; }
   }
   if (!active() || container.childElementCount) throw Error('Another verification is active.');
-  container.scrollIntoView({block:'nearest'});
   let widget, timer;
   try {
     return await new Promise((resolve,reject) => {
-      timer = setTimeout(reject, 150000);
+      timer = setTimeout(reject, 45000);
       widget = window.turnstile.render(container, {
         sitekey:siteKey, action:'youtube_save', size:'flexible', callback:resolve,
         'error-callback':reject, 'expired-callback':reject, 'timeout-callback':reject
@@ -33,6 +32,36 @@ export async function verificationToken(container, status, active) {
   } finally {
     clearTimeout(timer);
     if (widget !== undefined) window.turnstile.remove(widget);
+  }
+}
+
+export function warmVerification(container, active) {
+  if (pending && pending.active() && Date.now() < pending.expires) return pending;
+  const check = {active, expires:Date.now() + 180000};
+  check.token = renderCheck(container,active).catch(() => {
+    if (pending === check) pending = null;
+    return null;
+  });
+  pending = check;
+  return check;
+}
+
+export async function verificationToken(container, status, active) {
+  const check = warmVerification(container, active);
+  if (check.used) throw Error('Verification already in use.');
+  check.used = true;
+  status('Checking with Cloudflare…');
+  const timer = setTimeout(() => {
+    status('Complete the Cloudflare check below.');
+    container.scrollIntoView({block:'center'});
+  }, 1800);
+  try {
+    const token = await check.token;
+    if (token === null) throw Error('Verification failed.');
+    return token;
+  } finally {
+    clearTimeout(timer);
+    if (pending === check) pending = null;
   }
 }
 
@@ -63,15 +92,23 @@ export async function prepareFile(id, type, quality, status, active, token = '')
     outputFormat:video ? 'mp4' : 'mp3',
     ...(video ? {quality:/^\d{2,4}p$/.test(quality) ? quality : 'best'} : {})
   };
-  const {downloadId,audioFile} = await request('/api/youtube-job', {
+  let {downloadId,audioFile,browserJob} = await request('/api/youtube-job', {
     method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...body, token}),
     signal:AbortSignal.timeout(video ? 45000 : 220000)
   });
+  if (browserJob && active()) {
+    status('Starting the download from your browser…');
+    const job = await request(endpoint + '?wait=false', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body),
+      signal:AbortSignal.timeout(60000)
+    });
+    downloadId = job.downloadId;
+  }
   if (!video && /^https:\/\/api\.samplecut\.app\/d\/[a-z0-9-]+$/i.test(audioFile)) return {href:audioFile};
-  if (!/^[a-zA-Z0-9_-]{8,100}$/.test(downloadId)) throw Error('Invalid download ID.');
+  if (typeof downloadId !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(downloadId)) throw Error('Invalid download ID.');
   const start = Date.now();
   while (Date.now() - start < 240000) {
-    await new Promise(resolve => setTimeout(resolve, 4000));
+    await new Promise(resolve => setTimeout(resolve, 3000));
     if (!active()) throw new DOMException('Canceled','AbortError');
     const job = await request(endpoint + '/' + downloadId);
     if (job.status === 'completed') {

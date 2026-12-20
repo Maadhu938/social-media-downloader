@@ -220,7 +220,7 @@ async function fetchFromYtDlpBackend(url, platform) {
 }
 
 // Auto and the named tabs share the same resolver.
-async function resolveMedia(url, platform) {
+async function resolveMedia(url, platform, retry = false) {
   const videoId = platform === 'youtube' && extractYouTubeId(url);
   if (videoId) url = 'https://www.youtube.com/watch?v=' + videoId;
   const ig = platform === 'instagram' && instagramLink(url);
@@ -250,7 +250,7 @@ async function resolveMedia(url, platform) {
       error = result.error;
     } else if (process.env.RAPIDAPI_KEY) {
       try {
-        let result = await fetchFromRapidApi(url, platform);
+        let result = await fetchFromRapidApi(url, platform, retry);
         if (!result && videoId) result = await fetchFromRapidApi('https://youtu.be/' + videoId, platform);
         const media = await prepare(result);
         if (media) return media;
@@ -277,7 +277,9 @@ async function resolveMedia(url, platform) {
       error ||= sanitizeError(err.message);
     }
   }
-  throw new Error(error || 'No downloadable media found. Check that the link is public.');
+  const failure = new Error(error || 'No downloadable media found. Check that the link is public.');
+  failure.retryable = !error || /no (?:downloadable )?(?:media|video|formats)|timed? out|temporar|could not find media|could not provide a downloadable file/i.test(error);
+  throw failure;
 }
 
 export default async function handler(req, res) {
@@ -352,9 +354,9 @@ export default async function handler(req, res) {
   }
 
   try {
-    const data = await resolveMedia(url, platform);
+    const data = await resolveMedia(url, platform, req.body?.retry === true);
     return sendJson(200, {success: true, data});
   } catch (err) {
-    return sendJson(502, { success: false, platform, error: sanitizeError(err.message) });
+    return sendJson(502, { success: false, platform, retryable: Boolean(err.retryable), error: sanitizeError(err.message) });
   }
 }

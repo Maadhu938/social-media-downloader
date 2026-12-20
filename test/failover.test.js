@@ -29,7 +29,7 @@ async function setup(t, respond) {
     calls.push(source + (u.pathname === '/health' ? '-health' : ''));
     return respond(source, u, opts);
   });
-  return {calls, run: (url, platform) => handler({method:'POST', body:{url, platform}}, {
+  return {calls, run: (url, platform, retry=false) => handler({method:'POST', body:{url, platform, retry}}, {
     setHeader() {}, status() { return this; }, json(result) { return result; }
   })};
 }
@@ -163,4 +163,23 @@ test('a platform mismatch fails before contacting providers', async t => {
   const {run,calls}=await setup(t,rejected);
   assert.equal((await run(urls.instagram,'youtube')).success,false);
   assert.deepEqual(calls,[]);
+});
+
+test('temporary empty results can be retried and nested provider responses are accepted', async t => {
+  let online = false;
+  const {run} = await setup(t, source => source === 'rapid' && online
+    ? Response.json({data:{medias:[{url:'https://video.twimg.com/test.mp4',type:'video'}]}})
+    : rejected());
+  const url = urls.twitter + '?retry=test';
+  assert.equal((await run(url,'auto')).retryable,true);
+  online = true;
+  assert.equal((await run(url,'twitter',true)).data.videoUrl,'https://video.twimg.com/test.mp4');
+});
+
+test('private responses do not trigger automatic retries', async t => {
+  const {run} = await setup(t, source => source === 'rapid' ? rejected()
+    : Response.json({detail:'Private account'}, {status:400}));
+  const response = await run(urls.twitter + '?private=test','auto');
+  assert.equal(response.success,false);
+  assert.equal(response.retryable,false);
 });

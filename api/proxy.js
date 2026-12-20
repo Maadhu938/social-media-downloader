@@ -51,6 +51,8 @@ export default async function handler(req, res) {
       referer = 'https://www.facebook.com/';
     } else if (targetUrl.includes('pinimg.com') || targetUrl.includes('pinterest.com')) {
       referer = 'https://www.pinterest.com/';
+    } else if (new URL(targetUrl).hostname === 'video.twimg.com') {
+      referer = 'https://x.com/';
     }
 
     const mediaRes = await fetch(targetUrl, {

@@ -293,15 +293,23 @@ async function handleDownloadSubmit(e) {
   const id = ['auto','youtube'].includes(platform) && youtubeId(url);
 
   try {
-    const res = await fetch('/api/download', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ url, platform })
-    });
-
-    const json = await res.json().catch(() => null);
-    if (!res.ok || !json?.success) {
-      throw new Error(json?.error || 'Could not find media. Check the link and try again.');
+    let json;
+    for (const retry of [false,true]) {
+      const res = await fetch('/api/download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url, platform, retry }),
+        signal: AbortSignal.timeout(id ? 12000 : 65000)
+      }).catch(() => null);
+      json = res ? await res.json().catch(() => null) : null;
+      if (res?.ok && json?.success) break;
+      if (retry || id || !(json?.retryable || !res || [503,504].includes(res.status))) {
+        if (!res) throw new Error('Connection interrupted. Check your connection and try again.');
+        throw new Error(json?.error || 'Could not find media. Check the link and try again.');
+      }
+      clearInterval(tickerTimer);
+      DOM.loadingSubtitle.textContent = 'No files returned yet. Trying the link once more…';
+      await new Promise(resolve => setTimeout(resolve, 1200));
     }
 
     const media = { ...json.data, originalUrl: url };
@@ -530,64 +538,6 @@ function saveBlob(file, filename) {
   setTimeout(() => URL.revokeObjectURL(anchor.href), 60000);
 }
 
-function deviceOptions(link, video) {
-  const params = new URL(link.href).searchParams;
-  const picture = video && params.get('video_url');
-  const sound = params.get(video ? 'audio_url' : 'url');
-  const tracks = [picture, sound].filter(Boolean);
-  if (!tracks.length || !tracks.every(u => /^https:\/\/[\w.-]+\.googlevideo\.com\/videoplayback\?/.test(u))) return;
-  if (!video && !new URL(sound).searchParams.get('mime')?.startsWith('audio/')) return;
-  deviceSave.hidden = false;
-  deviceSave.replaceChildren();
-  const direct = (text, url) => {
-    const a = document.createElement('a');
-    a.href = url;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    a.textContent = text;
-    deviceSave.append(a);
-  };
-  if (!picture || !sound) {
-    direct(video ? 'Open video' : 'Open audio', tracks[0]);
-    deviceSave.append(' and select Download in the player’s ⋮ menu.');
-    return;
-  }
-  deviceSave.append('To combine on this device, save the ');
-  direct('video track', picture);
-  deviceSave.append(' and ');
-  direct('audio track', sound);
-  deviceSave.append(' using Download in each player’s ⋮ menu. Then choose both files below. They stay on this device.');
-  const label = document.createElement('label');
-  label.textContent = 'Choose both files and save MP4';
-  const input = document.createElement('input');
-  input.type = 'file';
-  input.multiple = true;
-  input.className = 'visually-hidden';
-  label.append(input);
-  const info = document.createElement('span');
-  info.role = 'status';
-  deviceSave.append(label, info);
-  input.onchange = async () => {
-    const files = Array.from(input.files);
-    input.value = '';
-    const expected = tracks.map(u => Number(new URL(u).searchParams.get('clen'))).sort();
-    if (files.length !== 2 || (expected.every(Boolean) && String(expected) !== String(files.map(f => f.size).sort()))) {
-      info.textContent = 'Select the two complete files for this quality.';
-      return;
-    }
-    input.disabled = true;
-    info.textContent = 'Combining tracks…';
-    try {
-      const {combine} = await import('./assets/combine.js');
-      const file = await combine(files, percent => { info.textContent = 'Combining ' + percent + '%'; });
-      saveBlob(file, link.download);
-      info.textContent = 'MP4 ready. Check your downloads.';
-    } catch {
-      info.textContent = 'Could not combine these files. Try another quality or the desktop helper.';
-    } finally { input.disabled = false; }
-  };
-}
-
 async function saveMedia(link, media, opt, type) {
   if (link.getAttribute('aria-busy') === 'true') return;
   const caption = link.querySelector('span');
@@ -596,6 +546,7 @@ async function saveMedia(link, media, opt, type) {
   };
   link.setAttribute('aria-busy', 'true');
   caption.textContent = 'Saving…';
+  let retry = false;
   const video = type === 'video';
   const desktop = media.platform === 'youtube' && !desktopSave.hidden && useDesktop.checked;
   deviceSave.hidden = true;
@@ -610,7 +561,8 @@ async function saveMedia(link, media, opt, type) {
         try {
           token = await verificationToken(document.getElementById('downloadVerification'), status, active);
         } catch {
-          return status('Verification unavailable. Reload the page and try again.');
+          retry = true;
+          return status('Cloudflare verification did not finish. Please retry.');
         }
         if (!active()) return;
         status(video ? 'Preparing MP4 with sound…' : 'Preparing MP3…');
@@ -631,33 +583,57 @@ async function saveMedia(link, media, opt, type) {
         return;
       } catch (error) {
         if (!active()) return;
-        if (error.name === 'SecurityError') return status('Verification failed. Tap Save to try again.');
-        if (media.previewOnly) return status('The download service could not prepare this link. Try again later.');
-        deviceOptions(link, video);
+        if (error.name === 'SecurityError') {
+          retry = true;
+          return status('Verification failed. Please retry.');
+        }
+        if (media.previewOnly) throw error;
         status('Trying another download service…');
       }
     }
-    let response;
+    let file;
     const sources = desktop ? ['http://127.0.0.1:18798/save'] : [link.href];
+    if (video && media.platform === 'twitter' && /^https:\/\/video\.twimg\.com\//.test(opt.url)) {
+      sources.unshift(opt.url);
+    }
     const alternate = alternateProcessor(opt);
     if (!desktop && alternate) sources.push(alternate);
     if (!desktop && opt.alternateUrl) sources.push(opt.alternateUrl);
+    const localAudio = !video && media.platform !== 'youtube' &&
+      media.downloadOptions.find(o => downloadType(o) === 'video' && o.hasAudio !== false &&
+        o.format === 'mp4' && o.proxyUrl?.startsWith('/api/proxy?'));
+    if (localAudio) sources.push(localAudio.proxyUrl);
     let firstError;
     for (const url of sources) {
       try {
-        response = await fetch(url, desktop ? desktopRequest(link, type, opt.format) : undefined);
+        const extract = url === localAudio?.proxyUrl;
+        if (extract) status('Extracting audio from the video on this device…');
+        const controller = new AbortController();
+        const timeout = !desktop && setTimeout(() => controller.abort(new Error('The download service timed out.')), 30000);
+        let response;
+        try {
+          response = await fetch(url, desktop ? desktopRequest(link, type, opt.format) : {signal:controller.signal});
+        } finally { clearTimeout(timeout); }
         if (response.status === 422) {
           const details = await response.json().catch(() => null);
-          return status(details?.detail || 'A required track is missing. Try another format.');
+          if (localAudio && link.pathname === '/audio' && /missing a required track/i.test(details?.detail)) {
+            return status('This video has no audio track.');
+          }
+          throw new Error(details?.detail || 'A required track is missing. Try another format.');
         }
         const mime = response.headers.get('content-type') || '';
-        if (!response.ok || !mime.startsWith(type + '/')) {
+        if (!response.ok || !mime.startsWith((extract ? 'video' : type) + '/')) {
           const error = /json/.test(mime) ? await response.json().catch(() => null) : null;
-          if (error?.detail?.includes('media host rejected') && !deviceSave.hidden) {
-            status('The server couldn’t retrieve this track. Use the browser option below.');
-            return;
-          }
           throw new Error(error?.detail || 'The source did not return a ' + type + ' file. Try another format.');
+        }
+        file = await response.blob();
+        const expected = Number(response.headers.get('content-length'));
+        if (!file.size || (expected && !response.headers.get('content-encoding') && file.size !== expected)) {
+          throw new Error('Incomplete file. Please try again.');
+        }
+        if (extract) {
+          const {combine} = await import('./assets/combine.js');
+          file = await combine([file], undefined, true);
         }
         break;
       } catch (err) {
@@ -666,10 +642,11 @@ async function saveMedia(link, media, opt, type) {
         status('Trying another download service…');
       }
     }
-    const file = await response.blob();
-    const expected = Number(response.headers.get('content-length'));
-    if (!file.size || (expected && file.size !== expected)) throw new Error('Incomplete file. Please try again.');
-    saveBlob(file, link.download);
+    // Some Facebook audio endpoints label an AAC-in-MP4 file as MP3.
+    const mp4Audio = !video && /\.mp3$/i.test(link.download) &&
+      await file.slice(4, 8).text() === 'ftyp';
+    saveBlob(mp4Audio ? file.slice(0,file.size,'audio/mp4') : file,
+      mp4Audio ? link.download.replace(/\.mp3$/i,'.m4a') : link.download);
     if (link.isConnected) deviceSave.hidden = true;
     status('File ready. Check your downloads.');
   } catch (err) {
@@ -677,31 +654,18 @@ async function saveMedia(link, media, opt, type) {
     if (desktop && err instanceof TypeError) {
       return status('Could not reach desktop FFmpeg. Start the helper and allow local network access, then try Save again.');
     }
-    if (!desktop && media.platform === 'youtube' && !deviceSave.hidden) {
-      status('Online save unavailable. Use the browser option below.');
-    } else if (!desktop && media.platform === 'youtube' && link.isConnected && AppState.currentMedia === media && !desktopSave.hidden) {
-      desktopSave.open = true;
-      status('Online saving failed. Start desktop FFmpeg, check the box above and try Save again.');
-    } else {
-      status(err instanceof TypeError ? 'Download interrupted. Extract the link again.' : err.message);
-    }
-    if (!video && deviceSave.hidden && opt.alternateUrl && link.isConnected && AppState.currentMedia === media) {
-      const direct = document.createElement('a');
-      direct.href = opt.url;
-      direct.target = '_blank';
-      direct.rel = 'noopener noreferrer';
-      direct.textContent = 'Open the audio and use your browser’s download menu.';
-      DOM.downloadStatus.append(' ', direct);
-    }
+    retry = true;
+    if (id) status('The download services could not prepare this file. Retry or choose another quality.');
+    else status(err instanceof TypeError ? 'Download interrupted. Check your connection.' : err.message);
   } finally {
     link.removeAttribute('aria-busy');
-    caption.textContent = 'Save';
+    caption.textContent = retry ? 'Retry' : 'Save';
   }
 }
 
 function renderDownloadOptions(media) {
   deviceSave.hidden = true;
-  desktopSave.hidden = media.platform !== 'youtube' || media.previewOnly || (phone.matches && location.hash !== '#desktop');
+  desktopSave.hidden = media.platform !== 'youtube' || media.previewOnly || location.hash !== '#desktop';
   const grid = DOM.downloadOptionsGrid;
   const controls = DOM.formatSwitch;
   controls.replaceChildren();
@@ -748,7 +712,7 @@ function renderDownloadOptions(media) {
       link.href = proxy;
       link.download = filename;
       link.setAttribute('aria-label', 'Save ' + name + ' ' + details);
-      if (type === 'audio' || (type === 'video' && (media.platform === 'youtube' || link.pathname === '/mux'))) {
+      if (type === 'audio' || (type === 'video' && (['youtube','twitter'].includes(media.platform) || link.pathname === '/mux'))) {
         link.addEventListener('click', event => {
           event.preventDefault();
           saveMedia(link, media, opt, type);
@@ -776,14 +740,14 @@ function renderDownloadOptions(media) {
     for (const type of ['video','audio']) {
       const row = document.createElement('div');
       row.className = 'deck-item-row';
-      const label = type === 'video' ? 'MP4 with sound · Best available' : 'Audio Only · MP3';
+      const label = type === 'video' ? 'MP4 with sound · Up to 720p' : 'Audio Only · MP3';
       row.textContent = label;
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'tactile-download-link';
       button.setAttribute('aria-label', 'Save ' + label);
       button.innerHTML = symbol('arrow_down_to_line') + '<span>Save</span>';
-      button.onclick = () => saveMedia(button, media, {}, type);
+      button.onclick = () => saveMedia(button, media, {quality:'720p'}, type);
       row.append(button);
       grid.append(row);
     }
@@ -835,6 +799,12 @@ function renderMediaResult(result, index = 0, navigating = false) {
   hideError();
   DOM.loadingCard.style.display = 'none';
   DOM.resultSection.style.display = 'block';
+  if (media.platform === 'youtube' && (desktopSave.hidden || !useDesktop.checked)) {
+    const active = () => AppState.currentMedia === media;
+    import('./assets/youtube-save.js').then(({warmVerification}) => {
+      if (active()) warmVerification(document.getElementById('downloadVerification'), active);
+    }).catch(() => {});
+  }
   if (navigating) return;
   DOM.resMediaTitle.focus({ preventScroll: true });
   DOM.resultSection.scrollIntoView({ behavior: 'smooth', block: 'start' });

@@ -43,7 +43,7 @@ function cacheMedia(key, result) {
   return result;
 }
 
-export async function fetchFromRapidApi(url, platform = 'video') {
+export async function fetchFromRapidApi(url, platform = 'video', refresh = false) {
   const apiKey = process.env.RAPIDAPI_KEY;
 
   if (!apiKey) {
@@ -53,7 +53,7 @@ export async function fetchFromRapidApi(url, platform = 'video') {
   // 1. Check in-memory cache to save quota
   const cacheKey = `${platform}:${url}`;
   const cached = memoryCache.get(cacheKey);
-  if (cached && Date.now() < cached.expires) {
+  if (!refresh && cached && Date.now() < cached.expires) {
     return structuredClone(cached.data);
   }
 
@@ -127,8 +127,9 @@ export async function fetchFromRapidApi(url, platform = 'video') {
       return null;
     }
 
-    const data = await res.json();
-    if (data.error || !data.medias || !Array.isArray(data.medias) || data.medias.length === 0) {
+    const payload = await res.json();
+    const data = Array.isArray(payload.data?.medias) ? payload.data : payload;
+    if (payload.error || payload.success === false || data.error || !Array.isArray(data.medias) || data.medias.length === 0) {
       return null;
     }
 

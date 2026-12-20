@@ -59,7 +59,7 @@ For deployment, rebuild both Python services before publishing the frontend. Set
 
 Auto and the platform tabs use the same provider order. Instagram starts with its mobile API. All platforms then try RapidAPI before Render. A native extractor runs last where available. Set `RAPIDAPI_KEY` on the server to enable RapidAPI. Keep the key out of browser code and source control.
 
-For separate YouTube tracks, the browser can also combine two files chosen by the user. This runs locally using the browser bundle from [MediaBunny 1.66.8](https://www.npmjs.com/package/mediabunny/v/1.66.8) under MPL 2.0. To refresh the vendored file, copy `node_modules/mediabunny/dist/bundles/mediabunny.min.mjs` to `assets/mediabunny-1.66.8.js` and include its license.
+If audio extraction fails on a supported social video, the browser can read its audio track locally. This runs locally using the browser bundle from [MediaBunny 1.66.8](https://www.npmjs.com/package/mediabunny/v/1.66.8) under MPL 2.0. To refresh the vendored file, copy `node_modules/mediabunny/dist/bundles/mediabunny.min.mjs` to `assets/mediabunny-1.66.8.js` and include its license.
 
 Audio Only uses a separate audio stream when available. For combined streams on supported media hosts, FFmpeg extracts an MP3. Silent videos and images have no audio option. Some sources omit track metadata, in which case the audio request may report that no track was found.
 
@@ -77,6 +77,12 @@ python -m unittest discover -s backend -p "test_*.py"
 Online Save requests use [WebDownloader](https://save.brianrianrehan.com/docs) to prepare MP4 or MP3 files. If audio job creation fails, ClipHarbor requests a full MP3 from [Samplecut](https://samplecut.app/guides/free-audio-api). These providers can impose limits or be unavailable. The browser receives temporary download links and hands file transfers to the device.
 
 To verify requests to `/api/youtube-job`, create a Managed Cloudflare Turnstile widget for the site hostname. Set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in Vercel Production and redeploy. With neither variable set, verification is disabled. Setting only one disables job creation. The secret stays on the server. Verification applies to online job creation, not local processing or extraction.
+
+## Personal downloads
+
+Use `ClipHarbor-Personal.cmd` on Windows or `python -m backend.personal` in a local terminal. Install the backend requirements and FFmpeg first. This separate tool accepts individual video links from Instagram, Facebook, Pinterest, TikTok, X and YouTube. It can only request media that the account already has permission to view and save. Availability depends on the source and yt-dlp support. It handles the first playlist item only.
+
+Enter the post URL, the path to your own site-specific Netscape cookie file, and V for video with sound or A for MP3. The tool reads matching unexpired cookies in memory and saves to `~/Downloads/ClipHarbor`. Keep cookie files outside this repository and private to your account. Never paste them into chat, public hosting settings or the site. The personal tool does not send links or credentials to ClipHarbor servers or public extraction APIs.
 
 ## Desktop downloads
 

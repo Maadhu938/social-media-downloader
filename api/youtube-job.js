@@ -42,15 +42,17 @@ export default async function handler(req,res) {
   if (video) body.quality = typeof quality === 'string' && /^\d{2,4}p$/.test(quality) ? quality : 'best';
   try {
     const r = await fetch(service, {method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify(body), signal:AbortSignal.timeout(35000)});
+      body:JSON.stringify(body), signal:AbortSignal.timeout(20000)});
     const job = r.ok && await r.json();
     if (job?.success && job.data?.downloadId) {
       return res.status(200).json({success:true,data:{downloadId:job.data.downloadId}});
     }
+    if ([400,401,403,409,429].includes(r.status)) return fail(r.status === 403 ? 422 : r.status);
   } catch { /* Try the audio provider below. */ }
   if (!video) {
     const data = await audioBackup(url).catch(() => null);
     if (data) return res.status(200).json({success:true,data});
   }
-  return fail(502);
+  // Only after verification. Some provider requests time out on the hosting network.
+  return res.status(200).json({success:true,data:{browserJob:true}});
 }

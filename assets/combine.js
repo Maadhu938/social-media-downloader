@@ -2,24 +2,25 @@
 import { Input, ALL_FORMATS, BlobSource, Output, Mp4OutputFormat, AppendOnlyStreamTarget,
   EncodedPacketSink, EncodedVideoPacketSource, EncodedAudioPacketSource } from './mediabunny-1.66.8.js';
 
-export async function combine(files, progress) {
+export async function combine(files, progress = () => {}, audioOnly = false) {
   const inputs = files.map(blob => new Input({source:new BlobSource(blob), formats:ALL_FORMATS}));
   try {
-    const video = (await Promise.all(inputs.map(input => input.getPrimaryVideoTrack()))).find(Boolean);
+    const video = !audioOnly && (await Promise.all(inputs.map(input => input.getPrimaryVideoTrack()))).find(Boolean);
     const audio = (await Promise.all(inputs.map(input => input.getPrimaryAudioTrack()))).find(Boolean);
-    if (!video || !audio) throw Error('Choose one video and one audio file.');
+    if (!audio) throw Error('This file has no audio track.');
+    if (!audioOnly && !video) throw Error('Choose one video and one audio file.');
     const parts = [];
     const target = new AppendOnlyStreamTarget(new WritableStream({
       write(bytes) { parts.push(new Blob([bytes])); }
     }));
     const output = new Output({target, format:new Mp4OutputFormat({fastStart:'fragmented'})});
-    const picture = new EncodedVideoPacketSource(await video.getCodec());
+    const picture = video && new EncodedVideoPacketSource(await video.getCodec());
     const sound = new EncodedAudioPacketSource(await audio.getCodec());
-    output.addVideoTrack(picture);
+    if (picture) output.addVideoTrack(picture);
     output.addAudioTrack(sound);
     await output.start();
     let bytes = 0;
-    const size = files[0].size + files[1].size;
+    const size = files.reduce((sum,file) => sum + file.size, 0);
     async function copy(track, destination) {
       let meta = {decoderConfig:await track.getDecoderConfig()};
       let count = 0;
@@ -32,9 +33,9 @@ export async function combine(files, progress) {
       destination.close();
       if (!count) throw Error('Empty track');
     }
-    await Promise.all([copy(video, picture), copy(audio, sound)]);
+    await Promise.all([picture && copy(video, picture), copy(audio, sound)]);
     await output.finalize();
-    return new Blob(parts, {type:'video/mp4'});
+    return new Blob(parts, {type:audioOnly ? 'audio/mp4' : 'video/mp4'});
   } finally {
     for (const input of inputs) input.dispose();
   }

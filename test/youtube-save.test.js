@@ -42,6 +42,26 @@ const id = 'job-123456';
 const href = 'https://save.brianrianrehan.com/api/download/' + id + '/file?token=example';
 const ready = {status:'completed', sizeBytes:49205616, fileAvailable:true, downloadUrl:href};
 
+test('verified fallback creates one browser job without forwarding the Cloudflare token', async t => {
+  t.mock.method(globalThis,'setTimeout', fn => { queueMicrotask(fn); });
+  const calls = [];
+  t.mock.method(globalThis,'fetch',async (url, options) => {
+    calls.push(url);
+    if (url === '/api/youtube-job') {
+      assert.equal(JSON.parse(options.body).token, 'token-test');
+      return Response.json({success:true,data:{browserJob:true}});
+    }
+    if (options.method === 'POST') {
+      assert.ok(!options.body.includes('token-test'));
+      return Response.json({success:true,data:{downloadId:id}});
+    }
+    return Response.json({success:true,data:ready});
+  });
+  const file = await prepareFile('f7gmSKgWknM','video','720p',()=>{},()=>true,'token-test');
+  assert.equal(file.href,href);
+  assert.equal(calls.length,3);
+});
+
 test('never start a download for an empty, unfinished or unavailable job', () => {
   for (const change of [{sizeBytes:0},{sizeBytes:undefined},{status:'converting'},{fileAvailable:false},
     {downloadUrl:href.split('?')[0]}, {downloadUrl:href.replace(id, 'another')},
