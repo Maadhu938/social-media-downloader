@@ -554,43 +554,6 @@ async function saveMedia(link, media, opt, type) {
   const id = !desktop && media.platform === 'youtube' && youtubeId(media.originalUrl);
   status(video ? 'Preparing video with sound. Keep this page open.' : 'Preparing audio. Keep this page open.');
   try {
-    if (id) {
-      try {
-        const { prepareFile, verificationToken } = await import('./assets/youtube-save.js');
-        let token;
-        try {
-          token = await verificationToken(document.getElementById('downloadVerification'), status, active);
-        } catch {
-          retry = true;
-          return status('Cloudflare verification did not finish. Please retry.');
-        }
-        if (!active()) return;
-        status(video ? 'Preparing MP4 with sound…' : 'Preparing MP3…');
-        const file = await prepareFile(id, type, opt.quality, status, active, token);
-        if (!active()) return;
-        // The provider serves attachments directly. Keep the link for browsers
-        // that require another tap after a long asynchronous operation.
-        const ready = document.createElement('a');
-        ready.href = file.href;
-        ready.rel = 'noreferrer';
-        ready.download = 'youtube_' + id + (video ? '.mp4' : '.mp3');
-        ready.textContent = 'Download ' + (video ? 'MP4' : 'MP3') +
-          (file.bytes ? ' (' + (file.bytes / 1048576).toFixed(1) + ' MB)' : '');
-        status('File ready. If the download hasn’t started, tap below.');
-        deviceSave.replaceChildren(ready);
-        deviceSave.hidden = false;
-        ready.click();
-        return;
-      } catch (error) {
-        if (!active()) return;
-        if (error.name === 'SecurityError') {
-          retry = true;
-          return status('Verification failed. Please retry.');
-        }
-        if (media.previewOnly) throw error;
-        status('Trying another download service…');
-      }
-    }
     let file;
     const sources = desktop ? ['http://127.0.0.1:18798/save'] : [link.href];
     if (video && media.platform === 'twitter' && /^https:\/\/video\.twimg\.com\//.test(opt.url)) {
@@ -604,16 +567,21 @@ async function saveMedia(link, media, opt, type) {
         o.format === 'mp4' && o.proxyUrl?.startsWith('/api/proxy?'));
     if (localAudio) sources.push(localAudio.proxyUrl);
     let firstError;
+    // Try the direct backend (/stream for progressive/audio, /mux for DASH) first.
+    // The hosted job is only a fallback when the backend can't produce the file.
     for (const url of sources) {
       try {
         const extract = url === localAudio?.proxyUrl;
         if (extract) status('Extracting audio from the video on this device…');
+        // Don't abort large direct backend downloads on a short timeout.
+        const isPrimary = !desktop && url === link.href;
         const controller = new AbortController();
-        const timeout = !desktop && setTimeout(() => controller.abort(new Error('The download service timed out.')), 30000);
+        const timeoutMs = !desktop && !isPrimary ? 30000 : 0;
+        const timeout = timeoutMs ? setTimeout(() => controller.abort(new Error('The download service timed out.')), timeoutMs) : null;
         let response;
         try {
-          response = await fetch(url, desktop ? desktopRequest(link, type, opt.format) : {signal:controller.signal});
-        } finally { clearTimeout(timeout); }
+          response = await fetch(url, desktop ? desktopRequest(link, type, opt.format) : (timeout ? { signal: controller.signal } : undefined));
+        } finally { if (timeout) clearTimeout(timeout); }
         if (response.status === 422) {
           const details = await response.json().catch(() => null);
           if (localAudio && link.pathname === '/audio' && /missing a required track/i.test(details?.detail)) {
@@ -638,17 +606,59 @@ async function saveMedia(link, media, opt, type) {
         break;
       } catch (err) {
         firstError ||= err;
-        if (url === sources.at(-1)) throw firstError;
+        if (url === sources.at(-1)) break;
         status('Trying another download service…');
       }
     }
-    // Some Facebook audio endpoints label an AAC-in-MP4 file as MP3.
-    const mp4Audio = !video && /\.mp3$/i.test(link.download) &&
-      await file.slice(4, 8).text() === 'ftyp';
-    saveBlob(mp4Audio ? file.slice(0,file.size,'audio/mp4') : file,
-      mp4Audio ? link.download.replace(/\.mp3$/i,'.m4a') : link.download);
-    if (link.isConnected) deviceSave.hidden = true;
-    status('File ready. Check your downloads.');
+    if (file) {
+      // Some Facebook audio endpoints label an AAC-in-MP4 file as MP3.
+      const mp4Audio = !video && /\.mp3$/i.test(link.download) &&
+        await file.slice(4, 8).text() === 'ftyp';
+      saveBlob(mp4Audio ? file.slice(0,file.size,'audio/mp4') : file,
+        mp4Audio ? link.download.replace(/\.mp3$/i,'.m4a') : link.download);
+      if (link.isConnected) deviceSave.hidden = true;
+      status('File ready. Check your downloads.');
+      return;
+    }
+    // Direct backend download unavailable — fall back to the hosted job (YouTube web only).
+    if (id) {
+      try {
+        const { prepareFile, verificationToken } = await import('./assets/youtube-save.js');
+        let token;
+        try {
+          token = await verificationToken(document.getElementById('downloadVerification'), status, active);
+        } catch {
+          retry = true;
+          return status('Cloudflare verification did not finish. Please retry.');
+        }
+        if (!active()) return;
+        status(video ? 'Preparing MP4 with sound…' : 'Preparing MP3…');
+        const jobFile = await prepareFile(id, type, opt.quality, status, active, token);
+        if (!active()) return;
+        // The provider serves attachments directly. Keep the link for browsers
+        // that require another tap after a long asynchronous operation.
+        const ready = document.createElement('a');
+        ready.href = jobFile.href;
+        ready.rel = 'noreferrer';
+        ready.download = 'youtube_' + id + (video ? '.mp4' : '.mp3');
+        ready.textContent = 'Download ' + (video ? 'MP4' : 'MP3') +
+          (jobFile.bytes ? ' (' + (jobFile.bytes / 1048576).toFixed(1) + ' MB)' : '');
+        status('File ready. If the download hasn’t started, tap below.');
+        deviceSave.replaceChildren(ready);
+        deviceSave.hidden = false;
+        ready.click();
+        return;
+      } catch (error) {
+        if (!active()) return;
+        if (error.name === 'SecurityError') {
+          retry = true;
+          return status('Verification failed. Please retry.');
+        }
+        if (media.previewOnly) throw error;
+        status('Trying another download service…');
+      }
+    }
+    if (firstError) throw firstError;
   } catch (err) {
     if (err.name === 'AbortError') return status('Save canceled.');
     if (desktop && err instanceof TypeError) {
