@@ -503,6 +503,9 @@ def build_media(info, platform, base_url):
     combined.sort(key=rank, reverse=True)
     best_audio = max(audio, key=lambda f: (f.get("language_preference") or 0, not is_manifest(f),
                                            f.get("abr") or f.get("tbr") or 0), default=None)
+    # Prefer an AAC (M4A) track for muxing so /mux can copy it instead of re-encoding.
+    aac_audio = next((f for f in audio if (f.get("ext") or "").lower() == "m4a"), None)
+    pair_source = aac_audio or best_audio
     source = best_audio or (combined[0] if combined else None)
     options = []
     seen = set()
@@ -514,7 +517,7 @@ def build_media(info, platform, base_url):
         url = fmt["url"]
         ext = fmt.get("ext") or "mp4"
         video_only = fmt.get("acodec") == "none"
-        pair = source if video_only and source and media_origin(source["url"]) and media_origin(url) else None
+        pair = pair_source if video_only and pair_source and media_origin(pair_source["url"]) and media_origin(url) else None
         if platform == "youtube" and ((video_only and not pair) or not media_origin(url)):
             continue
         processed = platform == "youtube" or bool(pair) or is_manifest(fmt)
