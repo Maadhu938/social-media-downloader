@@ -561,10 +561,16 @@ def extract_sync(target_url, base_url):
         'js_runtimes': get_js_runtimes(),
     }
 
-    if platform == "instagram":
+    if platform in ("instagram", "youtube"):
         cookie_path = ensure_cookie_file()
         if cookie_path:
             ydl_opts["cookiefile"] = cookie_path
+
+    if platform == "youtube":
+        po_token = os.environ.get("PO_TOKEN")
+        if po_token:
+            ydl_opts.setdefault("extractor_args", {})["youtubelive"] = {"po_token": [po_token]}
+            ydl_opts.setdefault("extractor_args", {})["youtube"] = {"po_token": [po_token]}
 
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
