@@ -108,7 +108,8 @@ export async function prepareFile(id, type, quality, status, active, token = '')
   if (typeof downloadId !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(downloadId)) throw Error('Invalid download ID.');
   const start = Date.now();
   while (Date.now() - start < 240000) {
-    await new Promise(resolve => setTimeout(resolve, 3000));
+    const elapsed = Date.now() - start;
+    await new Promise(resolve => setTimeout(resolve, elapsed < 30000 ? 1500 : 3000));
     if (!active()) throw new DOMException('Canceled','AbortError');
     const job = await request(endpoint + '/' + downloadId);
     if (job.status === 'completed') {

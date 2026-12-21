@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { detectPlatform, prepareDownloads } from '../api/download.js';
+import { detectPlatform, prepareDownloads, sanitizeError } from '../api/download.js';
 import { getYouTubeMedia } from '../api/youtube.js';
 import proxy from '../api/proxy.js';
 import { Writable } from 'node:stream';
@@ -66,7 +66,7 @@ test('proxy preserves signed parameters and the audio MIME type', async t => {
   assert.match(headers['Content-Disposition'], /track_audio\.m4a/);
 });
 
-import { instagramLink, instagramItems, getInstagramMedia } from '../api/instagram.js';
+import { instagramLink, instagramItems, getInstagramMedia, buildInstagramCookieHeader } from '../api/instagram.js';
 
 test('YouTube videos must use a required audio map even if a fallback claims sound', () => {
   const url = 'https://v.googlevideo.com/watch';
@@ -116,4 +116,45 @@ test('YouTube audio enforcement follows the host regardless of the query string'
   assert.equal(detectPlatform('https://www.pinterest.co.uk/pin/123'), 'pinterest');
   assert.equal(detectPlatform('https://example.org/?ref=youtube.com'), null);
   assert.equal(detectPlatform('https://notyoutube.com/watch?v=abc'), null);
+});
+
+test('sanitizeError never leaks cookies, session IDs, tokens, or temp paths', () => {
+  const fakeSecret = '34807193816%3AFAKE_SECRET_VALUE%3A19';
+  const cases = [
+    `ERROR: invalid Netscape format cookies file '/tmp/cookies.txt': 'instagram.com\\tTRUE\\t/\\tTRUE\\t1829411986\\tsessionid\\t${fakeSecret}'`,
+    `Header error: sessionid=${fakeSecret}`,
+    'Authorization: Bearer super_secret_bearer_value',
+    'Failed calling https://cdn.example.com/clip?sig=super_secret_sig&token=abc'
+  ];
+  for (const input of cases) {
+    const out = sanitizeError(input);
+    assert.ok(!out.includes(fakeSecret));
+    assert.ok(!out.includes('super_secret'));
+    assert.ok(!out.includes('/tmp/cookies.txt'));
+    assert.ok(!/sessionid|bearer|sig=/i.test(out));
+  }
+});
+
+test('buildInstagramCookieHeader parses Netscape, escaped, JSON, key-value, and bare session tokens safely', () => {
+  const token = 'fake_ig_token_12345';
+  assert.equal(buildInstagramCookieHeader(token), `sessionid=${token}`);
+  assert.equal(buildInstagramCookieHeader(`sessionid=${token}; ds_user_id=99; Path=/; Secure`), `sessionid=${token}; ds_user_id=99`);
+  assert.equal(buildInstagramCookieHeader(`instagram.com\\tTRUE\\t/\\tTRUE\\t1829411986\\tsessionid\\t${token}`), `sessionid=${token}`);
+  assert.equal(buildInstagramCookieHeader(`#HttpOnly_.instagram.com\tTRUE\t/\tTRUE\t1829411986\tsessionid\t${token}\n.youtube.com\tTRUE\t/\tTRUE\t1829411986\tSID\tyt_secret`), `sessionid=${token}`);
+  assert.equal(buildInstagramCookieHeader(JSON.stringify([
+    { domain: '.instagram.com', name: 'sessionid', value: token },
+    { domain: '.youtube.com', name: 'SID', value: 'yt_secret' }
+  ])), `sessionid=${token}`);
+});
+
+test('prepareDownloads maps YouTube AAC itags 140/141 to m4a and Opus itag 251 to webm', () => {
+  const m4a = prepareDownloads({ id: 'yt1', downloadOptions: [
+    { url: 'https://r1.googlevideo.com/videoplayback?itag=140', format: 'mp4', label: 'HD Video' }
+  ] }, 'instagram').downloadOptions.find(o => o.type === 'audio');
+  assert.equal(m4a.format, 'm4a');
+
+  const webm = prepareDownloads({ id: 'yt2', downloadOptions: [
+    { url: 'https://r1.googlevideo.com/videoplayback?itag=251', format: 'mp4', label: 'HD Video' }
+  ] }, 'instagram').downloadOptions.find(o => o.type === 'audio');
+  assert.equal(webm.format, 'webm');
 });

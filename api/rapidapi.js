@@ -70,7 +70,7 @@ export async function fetchFromRapidApi(url, platform = 'video', refresh = false
 
       const res = await fetch(igEndpoint, {
         method: 'GET',
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.timeout(8000),
         headers: {
           'x-rapidapi-host': igHost,
           'x-rapidapi-key': apiKey
@@ -114,7 +114,7 @@ export async function fetchFromRapidApi(url, platform = 'video', refresh = false
     const allHost = process.env.RAPIDAPI_HOST || 'social-download-all-in-one.p.rapidapi.com';
     const res = await fetch(`https://${allHost}/v1/social/autolink`, {
       method: 'POST',
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(8000),
       headers: {
         'Content-Type': 'application/json',
         'x-rapidapi-host': allHost,

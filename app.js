@@ -1,4 +1,4 @@
-﻿function symbol(name) {
+function symbol(name) {
   return '<svg class="symbol" aria-hidden="true"><use href="/assets/symbols.svg#' + name + '"/></svg>';
 }
 
@@ -309,7 +309,7 @@ async function handleDownloadSubmit(e) {
       }
       clearInterval(tickerTimer);
       DOM.loadingSubtitle.textContent = 'No files returned yet. Trying the link once more…';
-      await new Promise(resolve => setTimeout(resolve, 1200));
+      await new Promise(resolve => setTimeout(resolve, 400));
     }
 
     const media = { ...json.data, originalUrl: url };

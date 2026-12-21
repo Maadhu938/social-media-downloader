@@ -1,4 +1,4 @@
-﻿/**
+/**
  * ClipHarbor Unified Dispatcher API
  * Automatically detects platform (Instagram, Facebook, Pinterest, YouTube)
  * and resolves video download metadata and streams.
@@ -75,20 +75,36 @@ function classify(opt) {
   return /^(jpe?g|webp|png|gif)$/i.test(opt.format) ? 'image' : 'video';
 }
 
-// Strip yt-dlp technical noise so users never see raw extractor errors.
-function sanitizeError(msg) {
+const COOKIE_ERROR_PATTERN = /invalid\s+netscape|netscape\s+format|cookies?\s*file|cookies?\.txt|skipping\s+cookie|loaderror|server\s+authentication\s+configuration/i;
+const SECRET_ERROR_PATTERN = /sessionid|csrftoken|ds_user_id|sapisid|__secure-|login_info|po_token|x-rapidapi-key|rapidapi|api[_-]?key|authorization|bearer\s+|set-cookie|client[_-]?secret|password|\/tmp\/|\/app\/|\/etc\/|\/var\/|[a-z]:\\|(?:\\t|\t)(?:TRUE|FALSE)(?:\\t|\t)/i;
+
+// Strip yt-dlp technical noise and secrets so users never see raw extractor errors or credentials.
+export function sanitizeError(msg) {
   if (!msg) return 'Failed to process this link.';
-  if (/sign in to confirm|not a bot|cookies-from-browser/i.test(msg)) {
+  const raw = String(msg);
+  if (COOKIE_ERROR_PATTERN.test(raw)) {
+    return 'The media service encountered a configuration issue. Please try again later.';
+  }
+  if (SECRET_ERROR_PATTERN.test(raw)) {
+    return 'The media service could not process this link right now. Please try again later.';
+  }
+  if (/sign in to confirm|not a bot|cookies-from-browser/i.test(raw)) {
     return 'YouTube requires verification for this link. No downloadable tracks were returned.';
   }
-  if (/IP address is blocked|Domain Not Found|Unsupported URL|unable to download webpage/i.test(msg)) {
+  if (/private or restricted|private video|private account|age.restrict|certain audiences/i.test(raw)) {
+    return 'This content is private or restricted by the source.';
+  }
+  if (/IP address is blocked|Domain Not Found|Unsupported URL|unable to download webpage/i.test(raw)) {
     return 'The source could not provide a downloadable file. Check the public post link or try another post.';
   }
-  const cleaned = String(msg)
+  const cleaned = raw
     .replace(/No video formats found[^!]*!/i, 'No downloadable formats found for this link.')
+    .replace(/https?:\/\/[^\s]*[?&][^\s]*/gi, '[link]')
     .replace(/please report this issue[^\.]*/i, '')
-    .replace(/ERROR:\[[^\]]+\]/gi, '')
+    .replace(/ERROR:\s*\[[^\]]+\]\s*/gi, '')
     .replace(/yt-dlp[^\.]*\./gi, '')
+    .replace(/\bat\s+\S+\s+\([^)]*\)/g, '')
+    .replace(/\S{60,}/g, '[redacted]')
     .replace(/\s{2,}/g, ' ')
     .trim();
   return cleaned || 'Failed to process this link.';
@@ -122,8 +138,8 @@ export function prepareDownloads(media, platform, backend = getBackendUrl()) {
       const aq = new URL(audioSource).searchParams;
       const mime = aq.get('mime') || '';
       const itag = aq.get('itag') || '';
-      if (mime === 'audio/webm' || ['251', '141', '140'].includes(itag)) audioFormat = 'webm';
-      else if (mime === 'audio/mp4' || ['140', '139'].includes(itag)) audioFormat = 'm4a';
+      if (mime === 'audio/webm' || ['251', '250', '249'].includes(itag)) audioFormat = 'webm';
+      else if (mime === 'audio/mp4' || ['141', '140', '139'].includes(itag)) audioFormat = 'm4a';
     } catch { /* keep mp3 */ }
     const params = new URLSearchParams({ url: audioSource, format: audioFormat, filename: platform + '_' + (media.id || 'media') + '_audio.' + audioFormat });
     valid.push({ type: 'audio', label: 'Audio Only', format: audioFormat, url: backend + '/audio?' + params });
@@ -221,7 +237,7 @@ async function fetchFromYtDlpBackend(url, platform) {
     const base = backendUrls[idx];
     try {
       const res = await fetch(base + '/extract?url=' + encodeURIComponent(url), {
-        headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(45000)
+        headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(25000)
       });
       const json = await res.json().catch(() => null);
       if (res.ok && json?.success) {
@@ -232,7 +248,8 @@ async function fetchFromYtDlpBackend(url, platform) {
       if ([400, 422].includes(res.status) && typeof json?.detail === 'string') {
         available ??= idx;
         error = sanitizeError(json.detail);
-        if (/private video|private account|age.restrict|certain audiences/i.test(json.detail)) {
+        if (!COOKIE_ERROR_PATTERN.test(json.detail) && !SECRET_ERROR_PATTERN.test(json.detail) &&
+            /private or restricted|private video|private account|age.restrict|certain audiences/i.test(json.detail)) {
           return { restricted: true, error: 'This content is private or restricted by the source.' };
         }
       }

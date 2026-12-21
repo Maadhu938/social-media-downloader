@@ -1,5 +1,7 @@
 import asyncio
 import io
+import json
+import os
 import time
 import shutil
 import subprocess
@@ -8,8 +10,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch, Mock
 from urllib.parse import parse_qs, urlsplit
+from urllib.request import Request
 
 from fastapi import HTTPException
+from yt_dlp.cookies import YoutubeDLCookieJar
 import main
 
 
@@ -156,3 +160,191 @@ class MediaTests(unittest.TestCase):
         self.assertNotIn('secret', str(captured.output))
         self.assertIn('403', str(captured.output))
         self.assertEqual(result.status_code, 502)
+
+    def test_cookie_file_generation_always_satisfies_netscape_dot_rule(self):
+        fake_val = 'fake_session_12345'
+        samples = [
+            (fake_val, main.INSTAGRAM_DOMAINS),
+            (f'sessionid={fake_val}; ds_user_id=42; Path=/; Secure', main.INSTAGRAM_DOMAINS),
+            (f'instagram.com\tTRUE\t/\tTRUE\t1829411986\tsessionid\t{fake_val}', main.INSTAGRAM_DOMAINS),
+            (f'#HttpOnly_.instagram.com\tTRUE\t/\tTRUE\t1829411986\tsessionid\t{fake_val}', main.INSTAGRAM_DOMAINS),
+            (f'instagram.com\\tTRUE\\t/\\tTRUE\\t1829411986\\tsessionid\\t{fake_val}', main.INSTAGRAM_DOMAINS),
+            (json.dumps([
+                {'name': 'sessionid', 'value': fake_val, 'domain': 'instagram.com', 'hostOnly': False, 'secure': True},
+                {'name': 'csrftoken', 'value': 'csrf_fake', 'domain': 'www.instagram.com', 'hostOnly': True, 'secure': True},
+            ]), main.INSTAGRAM_DOMAINS),
+        ]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(main.tempfile, 'gettempdir', return_value=tmp):
+            for idx, (raw, domains) in enumerate(samples):
+                entries = main._parse_env_cookies(raw, domains)
+                self.assertTrue(entries, f'sample {idx} produced no entries')
+                path = main._write_cookie_file(entries, f'test_{idx}.txt')
+                jar = YoutubeDLCookieJar(path)
+                jar.load(ignore_discard=True, ignore_expires=True)
+                req = Request('https://www.instagram.com/reel/abc/')
+                jar.add_cookie_header(req)
+                self.assertIn(fake_val, req.get_header('Cookie') or '')
+
+    def test_youtube_cookies_file_and_instagram_session_stay_separated(self):
+        fake_ig = 'ig_fake_session_token_999'
+        fake_yt = 'yt_fake_cookie_token_888'
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = os.getcwd()
+            os.chdir(tmp)
+            try:
+                Path(tmp, 'cookies.txt').write_text(
+                    '# Netscape HTTP Cookie File\n'
+                    f'.youtube.com\tTRUE\t/\tTRUE\t4102444800\tLOGIN_INFO\t{fake_yt}\n',
+                    encoding='utf-8',
+                )
+                with patch.dict(os.environ, {'INSTAGRAM_SESSIONID': fake_ig, 'YOUTUBE_COOKIE': ''}, clear=False):
+                    ig_cookies = main.load_cookies('instagram')
+                    yt_cookies = main.load_cookies('youtube')
+                    self.assertTrue(ig_cookies)
+                    self.assertTrue(all('instagram.com' in c.domain for c in ig_cookies))
+                    self.assertFalse(any(c.value == fake_yt for c in ig_cookies))
+                    self.assertTrue(any(c.value == fake_ig for c in ig_cookies))
+
+                    self.assertTrue(yt_cookies)
+                    self.assertTrue(all('youtube.com' in c.domain for c in yt_cookies))
+                    self.assertFalse(any(c.value == fake_ig for c in yt_cookies))
+                    self.assertTrue(any(c.value == fake_yt for c in yt_cookies))
+
+                    health = main.health_check()
+                    self.assertTrue(health['has_cookies'])
+                    self.assertTrue(health['has_instagram_cookies'])
+                    self.assertTrue(health['has_youtube_cookies'])
+                    self.assertNotIn(fake_ig, json.dumps(health))
+                    self.assertNotIn(fake_yt, json.dumps(health))
+            finally:
+                os.chdir(cwd)
+
+    def test_extract_sync_loads_cookies_in_memory_and_never_leaks_cookie_secrets(self):
+        fake_secret = '34807193816%3AFAKE_SECRET_NEVER_LEAK%3A19'
+        raw_err = (
+            "ERROR: invalid Netscape format cookies file '/tmp/cookies.txt': "
+            f"'instagram.com\\tTRUE\\t/\\tTRUE\\t1829411986\\tsessionid\\t{fake_secret}'"
+        )
+        captured_opts = {}
+
+        class FakeYDL:
+            def __init__(self, opts):
+                captured_opts.update(opts)
+                self.cookiejar = YoutubeDLCookieJar()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                pass
+
+            def add_info_extractor(self, _ext):
+                pass
+
+            def extract_info(self, *_args, **_kwargs):
+                raise main.yt_dlp.utils.DownloadError(raw_err)
+
+        with patch.dict(os.environ, {'INSTAGRAM_SESSIONID': fake_secret}, clear=False), \
+                patch.object(main.yt_dlp, 'YoutubeDL', FakeYDL), \
+                self.assertLogs('uvicorn.error', level='WARNING') as captured_logs:
+            with self.assertRaises(HTTPException) as caught:
+                main.extract_sync('https://www.instagram.com/reel/abc123/', 'https://backend')
+
+        self.assertNotIn('cookiefile', captured_opts)
+        self.assertEqual(caught.exception.status_code, 502)
+        self.assertNotIn(fake_secret, caught.exception.detail)
+        self.assertNotIn('sessionid', caught.exception.detail.lower())
+        self.assertNotIn('/tmp/cookies.txt', caught.exception.detail)
+        self.assertNotIn(fake_secret, str(captured_logs.output))
+        self.assertNotIn('cookies.txt', str(captured_logs.output))
+
+    def test_parallel_chunk_staging_reassembles_exact_bytes_and_aborts_on_403(self):
+        payload = b'ABCDEFGHIJKL'
+        url = 'https://r.googlevideo.com/videoplayback?clen=12&mime=video%2Fmp4'
+
+        def make_opener():
+            opener = Mock()
+            def fake_open(req, timeout=20):
+                range_hdr = req.get_header('Range')
+                start_s, end_s = range_hdr.replace('bytes=', '').split('-')
+                start, end = int(start_s), int(end_s)
+                resp = io.BytesIO(payload[start:end + 1])
+                resp.status = 206
+                resp.headers = {'Content-Range': f'bytes {start}-{end}/{len(payload)}'}
+                resp.geturl = lambda: url
+                return resp
+            opener.open.side_effect = fake_open
+            return opener
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(main, 'STAGE_CHUNK_SIZE', 4), \
+                patch.object(main, 'build_opener', side_effect=lambda *_: make_opener()):
+            dest = Path(tmp) / 'merged.mp4'
+            main.stage_track(url, dest, len(payload), time.monotonic() + 5)
+            self.assertEqual(dest.read_bytes(), payload)
+
+        def fail_opener():
+            opener = Mock()
+            opener.open.side_effect = main.HTTPError(url, 403, 'Forbidden', {}, None)
+            return opener
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(main, 'STAGE_CHUNK_SIZE', 4), \
+                patch.object(main, 'build_opener', side_effect=lambda *_: fail_opener()):
+            with self.assertRaises(HTTPException) as caught:
+                main.stage_track(url, Path(tmp) / 'fail.mp4', len(payload), time.monotonic() + 5)
+        self.assertEqual(caught.exception.status_code, 502)
+
+    def test_extract_cache_hits_and_skips_stories_and_expiring_links(self):
+        main._EXTRACT_CACHE.clear()
+        calls = 0
+
+        class FakeYDL:
+            def __init__(self, _opts):
+                self.cookiejar = YoutubeDLCookieJar()
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                pass
+
+            def add_info_extractor(self, _ext):
+                pass
+
+            def extract_info(self, target_url, **_kwargs):
+                nonlocal calls
+                calls += 1
+                exp = int(time.time()) + (30 if 'soon' in target_url else 3600)
+                return {
+                    'id': 'clip1',
+                    'title': 'Demo',
+                    'formats': [{'url': f'https://cdn.cdninstagram.com/v.mp4?expire={exp}', 'ext': 'mp4', 'height': 720}],
+                }
+
+        with patch.object(main.yt_dlp, 'YoutubeDL', FakeYDL):
+            url = 'https://www.instagram.com/reel/cachetest/'
+            r1 = main.extract_sync(url, 'https://backend')
+            r2 = main.extract_sync(url, 'https://backend')
+            self.assertEqual(r1, r2)
+            self.assertEqual(calls, 1)
+
+            story_url = 'https://www.instagram.com/stories/user/123456789/'
+            main.extract_sync(story_url, 'https://backend')
+            main.extract_sync(story_url, 'https://backend')
+            self.assertEqual(calls, 3)
+
+            soon_url = 'https://www.instagram.com/reel/soon/'
+            main.extract_sync(soon_url, 'https://backend')
+            main.extract_sync(soon_url, 'https://backend')
+            self.assertEqual(calls, 5)
+
+    def test_direct_audio_beats_hls_manifest_even_with_missing_language_preference(self):
+        options = self.options(
+            dict(url='https://manifest.googlevideo.com/a.m3u8', ext='mp4', protocol='m3u8_native', vcodec='none', language_preference=None),
+            dict(url='https://r.googlevideo.com/audio?itag=140', ext='m4a', protocol='https', vcodec='none', acodec='mp4a.40.2', language_preference=-1, abr=130),
+            dict(url='https://r.googlevideo.com/v', height=720, acodec='none', vcodec='avc1'),
+        )
+        audio = next(o for o in options if o['type'] == 'audio')
+        self.assertEqual(audio['format'], 'm4a')
+        self.assertEqual(urlsplit(audio['url']).path, '/stream')

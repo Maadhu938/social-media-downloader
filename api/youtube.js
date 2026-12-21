@@ -69,7 +69,7 @@ export function youtubeTracks(options) {
 async function getYouTubeMetadata(id) {
   try {
     const embedUrl = `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${id}&format=json`;
-    const res = await fetch(embedUrl);
+    const res = await fetch(embedUrl, { signal: AbortSignal.timeout(4000) });
     if (res.ok) {
       return await res.json();
     }
@@ -108,54 +108,52 @@ async function extractViaInnertube(videoId) {
     }
   ];
 
-  for (const client of clients) {
-    try {
-      const res = await fetch('https://www.youtube.com/youtubei/v1/player', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent': 'com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip'
-        },
-        body: JSON.stringify({
-          videoId: videoId,
-          context: {
-            client: client
-          }
-        })
-      });
+  const results = clients.map(async (client) => {
+    const res = await fetch('https://www.youtube.com/youtubei/v1/player', {
+      method: 'POST',
+      signal: AbortSignal.timeout(5000),
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip'
+      },
+      body: JSON.stringify({
+        videoId: videoId,
+        context: {
+          client: client
+        }
+      })
+    });
 
-      if (!res.ok) continue;
+    if (!res.ok) throw new Error('client failed');
 
-      const data = await res.json();
-      const streamingData = data.streamingData;
-      if (!streamingData) continue;
+    const data = await res.json();
+    const streamingData = data.streamingData;
+    if (!streamingData) throw new Error('no streaming data');
 
-      const formats = [
-        ...(streamingData.formats || []),
-        ...(streamingData.adaptiveFormats || [])
-      ];
+    const formats = [
+      ...(streamingData.formats || []),
+      ...(streamingData.adaptiveFormats || [])
+    ];
 
-      // Filter formats with direct URLs
-      const directStreams = formats.filter(f => f && f.url);
-      if (directStreams.length > 0) {
-        return {
-          title: data.videoDetails?.title,
-          author: data.videoDetails?.author,
-          thumbnail: data.videoDetails?.thumbnail?.thumbnails?.slice(-1)[0]?.url,
-          streams: directStreams
-        };
-      }
-    } catch (err) {
-      // try next client
-    }
-  }
-  return null;
+    // Filter formats with direct URLs
+    const directStreams = formats.filter(f => f && f.url);
+    if (!directStreams.length) throw new Error('no direct streams');
+    return {
+      title: data.videoDetails?.title,
+      author: data.videoDetails?.author,
+      thumbnail: data.videoDetails?.thumbnail?.thumbnails?.slice(-1)[0]?.url,
+      streams: directStreams
+    };
+  });
+
+  return Promise.any(results).catch(() => null);
 }
 
 // Strategy 2: Extract from YouTube Watch Page
 async function extractViaWatchPage(videoId) {
   try {
     const res = await fetch(`https://www.youtube.com/watch?v=${videoId}`, {
+      signal: AbortSignal.timeout(5000),
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
         'Accept-Language': 'en-US,en;q=0.9'
@@ -199,16 +197,18 @@ export async function getYouTubeMedia(url, backendBase = (process.env.YTDLP_BACK
     throw new Error('Invalid YouTube link. Please provide a valid YouTube Video or Shorts URL.');
   }
 
-  const meta = await getYouTubeMetadata(videoId);
+  const metaPromise = getYouTubeMetadata(videoId);
   const highResThumb = `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`;
 
-  // 1. Try Innertube API
+  // 1. Run oEmbed metadata in parallel with Innertube extraction
   let result = await extractViaInnertube(videoId);
 
   // 2. Try Watch Page
   if (!result) {
     result = await extractViaWatchPage(videoId);
   }
+
+  const meta = await metaPromise;
 
   if (!result || !result.streams || result.streams.length === 0) {
     throw new Error('Could not extract direct stream for this YouTube video. YouTube may require account verification, or the video is private/age-restricted.');

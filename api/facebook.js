@@ -10,6 +10,7 @@ async function resolveFacebookUrl(url) {
       const res = await fetch(url, {
         method: 'GET',
         redirect: 'follow',
+        signal: AbortSignal.timeout(4000),
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36'
         }
@@ -37,6 +38,7 @@ export async function getFacebookMedia(url) {
 
   // Fetch page with standard browser headers
   const response = await fetch(resolvedUrl, {
+    signal: AbortSignal.timeout(6000),
     headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
       'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',

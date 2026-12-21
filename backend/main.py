@@ -9,17 +9,22 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
-from http.cookiejar import MozillaCookieJar
+from http.cookiejar import Cookie, CookieJar, LoadError
 import yt_dlp
+from yt_dlp.cookies import YoutubeDLCookieJar
 from yt_dlp.extractor.instagram import InstagramIE, InstagramStoryIE
 import os
 import re
+import copy
 import json
 import time
 import shutil
 import tempfile
+import threading
 import subprocess
 import logging
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from functools import lru_cache
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request as MediaRequest, build_opener, HTTPCookieProcessor
 from urllib.error import HTTPError, URLError
@@ -65,6 +70,7 @@ def detect_platform(url: str) -> str:
     return "video"
 
 
+@lru_cache(maxsize=1)
 def get_js_runtimes() -> dict:
     """
     Build the js_runtimes dict for yt-dlp with explicit binary paths.
@@ -93,6 +99,7 @@ def get_js_runtimes() -> dict:
     return runtimes if runtimes else {"deno": {}}  # yt-dlp default fallback
 
 
+@lru_cache(maxsize=1)
 def get_ffmpeg_binary() -> str:
     """Find system ffmpeg or fallback to imageio-ffmpeg static binary"""
     sys_ffmpeg = shutil.which("ffmpeg")
@@ -104,75 +111,265 @@ def get_ffmpeg_binary() -> str:
     except Exception:
         return "ffmpeg"
 
-INSTAGRAM_DOMAINS = ["instagram.com", "www.instagram.com", "i.instagram.com", "b.instagram.com", "cdinstagram.com"]
-YOUTUBE_DOMAINS = ["youtube.com", "www.youtube.com", "youtubei.googleapis.com", "googlevideo.com", "youtubekids.com"]
+INSTAGRAM_DOMAINS = [".instagram.com"]
+YOUTUBE_DOMAINS = [".youtube.com", "youtubei.googleapis.com", ".googlevideo.com", ".youtubekids.com"]
+COOKIE_ATTRS = {"path", "domain", "expires", "max-age", "samesite", "httponly", "secure", "priority", "partitioned"}
+PLATFORM_COOKIE_ROOTS = {
+    "instagram": ("instagram.com",),
+    "youtube": ("youtube.com", "youtubei.googleapis.com", "googlevideo.com", "youtubekids.com", "google.com"),
+}
+SECRET_ERROR_PATTERN = re.compile(
+    r"invalid\s+netscape|netscape\s+format|cookies?\s*file|cookies?\.txt|skipping\s+cookie|"
+    r"loaderror|sessionid|csrftoken|ds_user_id|sapisid|__secure-|login_info|po_token|"
+    r"x-rapidapi-key|rapidapi|api[_-]?key|authorization|bearer\s+|set-cookie|client[_-]?secret|"
+    r"password|/tmp/|/app/|\\t(?:TRUE|FALSE)\\t|\t(?:TRUE|FALSE)\t",
+    re.I,
+)
+
+
+class _QuietLogger:
+    """Prevent yt-dlp from dumping raw cookie lines, headers, or signed URLs to logs."""
+    def debug(self, *_args, **_kwargs):
+        pass
+
+    def warning(self, *_args, **_kwargs):
+        pass
+
+    def error(self, *_args, **_kwargs):
+        pass
+
+
+def redact_secrets(text: str) -> str:
+    """Redact credentials, cookie data, file paths, and signed URLs before logging."""
+    cleaned = str(text or "")
+    cleaned = re.sub(r"https?://\S+|[^\s]*[?&]\S+", "[url-redacted]", cleaned)
+    cleaned = re.sub(r"[^\r\n]*(?:\t|\\t)(?:TRUE|FALSE)(?:\t|\\t)[^\r\n]*", "[cookie-line-redacted]", cleaned)
+    cleaned = re.sub(
+        r"(?i)\b(sessionid|csrftoken|ds_user_id|rur|mid|ig_did|sapisid|hsid|ssid|sid|login_info|"
+        r"po_token|authorization|bearer|cookie|set-cookie|api[_-]?key|rapidapi[_-]?key|secret|"
+        r"token|sig|signature|password|__secure-[\w-]+)\s*[:=]\s*[^\s;,&'\"]+",
+        r"\1=[redacted]",
+        cleaned,
+    )
+    cleaned = re.sub(r"/(?:tmp|app|var|home|etc|root|usr)/\S+|[A-Za-z]:\\[^\s'\"]+", "[path-redacted]", cleaned)
+    cleaned = re.sub(r"\S{48,}", "[redacted]", cleaned)
+    return cleaned[:400]
+
+
+def _clean_cookie_field(value: str) -> str:
+    return re.sub(r"[\r\n\t\x00]+", "", str(value or "")).strip()
+
+
+def _normalize_cookie_domain(domain: str, include_subdomains: bool | None = None) -> str:
+    cleaned = _clean_cookie_field(domain).lower()
+    if not cleaned:
+        return ""
+    if include_subdomains is True and not cleaned.startswith("."):
+        cleaned = "." + cleaned
+    elif include_subdomains is False and cleaned.startswith("."):
+        cleaned = cleaned.lstrip(".")
+    return cleaned
+
+
+def _domain_matches_platform(domain: str, platform: str) -> bool:
+    roots = PLATFORM_COOKIE_ROOTS.get(platform)
+    if not roots:
+        return True
+    host = domain.lstrip(".").lower()
+    return any(host == root or host.endswith("." + root) for root in roots)
+
+
+def _unescape_if_literal_netscape(raw: str) -> str:
+    if "\t" not in raw and ("\\tTRUE\\t" in raw or "\\tFALSE\\t" in raw or raw.startswith("# Netscape") and "\\n" in raw):
+        return raw.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", "\t")
+    return raw
 
 
 def _parse_netscape_lines(raw: str) -> list[tuple[str, str, str, bool]]:
-    """Parse Netscape cookie lines into (name, value, domain, secure) tuples."""
+    """Parse Netscape cookie lines into sanitized (name, value, domain, secure) tuples."""
     entries = []
-    for line in raw.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#"):
+    text = _unescape_if_literal_netscape(raw)
+    for line in text.splitlines():
+        if line.startswith("#HttpOnly_"):
+            line = line[len("#HttpOnly_"):]
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("#", "$")):
             continue
-        parts = line.split("\t")
-        if len(parts) >= 7:
-            domain, _include, _path, secure, _expiry, name, value = parts[:7]
-            entries.append((name, value, domain, secure.upper() == "TRUE"))
+        parts = stripped.split("\t")
+        if len(parts) < 6:
+            continue
+        if len(parts) == 6:
+            parts.append("")
+        raw_domain, raw_include, _path, raw_secure, _expiry, raw_name, raw_value = parts[:7]
+        include_flag = raw_include.strip().upper() == "TRUE" if raw_include.strip() else None
+        domain = _normalize_cookie_domain(raw_domain, include_flag)
+        name = _clean_cookie_field(raw_name)
+        value = _clean_cookie_field(raw_value)
+        if not domain or not name:
+            continue
+        entries.append((name, value, domain, raw_secure.strip().upper() == "TRUE"))
     return entries
 
 
-def _parse_env_cookies(env_val: str, fallback_domains: list[str]) -> list[tuple[str, str, str, bool]]:
-    """Parse an env cookie string into (name, value, domain, secure) tuples."""
-    env_val = env_val.strip()
+def _parse_env_cookies(
+    env_val: str,
+    fallback_domains: list[str],
+    *,
+    allow_bare_sessionid: bool = True,
+) -> list[tuple[str, str, str, bool]]:
+    """Parse an env cookie string into sanitized (name, value, domain, secure) tuples."""
+    env_val = _unescape_if_literal_netscape((env_val or "").strip())
     if not env_val:
         return []
 
     entries: list[tuple[str, str, str, bool]] = []
 
     # Netscape format: already carries real domains
-    if env_val.startswith("# Netscape") or "\tTRUE\t" in env_val or "\tFALSE\t" in env_val:
+    if env_val.startswith("# Netscape") or env_val.startswith("#HttpOnly_") or "\tTRUE\t" in env_val or "\tFALSE\t" in env_val:
         entries.extend(_parse_netscape_lines(env_val))
         if entries:
             return entries
 
-    # JSON format from browser extensions: preserve each cookie's domain
+    # JSON format from browser extensions: preserve each cookie's domain and hostOnly flag
     if env_val.startswith("[") and env_val.endswith("]"):
         try:
             items = json.loads(env_val)
-            for item in items:
-                name, value = item.get("name"), item.get("value")
-                if name and value:
-                    domain = item.get("domain") or fallback_domains[0]
-                    entries.append((name, value.strip('"\' ;'), domain.lstrip("."), True))
-            if entries:
-                return entries
+            if isinstance(items, list):
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    name = _clean_cookie_field(item.get("name") or "")
+                    value = _clean_cookie_field(str(item.get("value") or "")).strip('"\' ;')
+                    if not name:
+                        continue
+                    raw_domain = item.get("domain") or fallback_domains[0]
+                    host_only = item.get("hostOnly")
+                    include = (not host_only) if isinstance(host_only, bool) else None
+                    domain = _normalize_cookie_domain(raw_domain, include)
+                    if not domain:
+                        continue
+                    secure = bool(item.get("secure", True))
+                    entries.append((name, value, domain, secure))
+                if entries:
+                    return entries
         except Exception:
             pass
 
     # Key-value pairs ("sessionid=...; ds_user_id=...")
     cookies_dict = {}
     if "=" in env_val:
-        for part in env_val.split(";"):
+        for part in re.split(r"[;\r\n]+", env_val):
             if "=" in part:
                 k, v = part.strip().split("=", 1)
-                k, v = k.strip(), v.strip()
-                if k and v:
+                k = _clean_cookie_field(k)
+                v = _clean_cookie_field(v).strip('"\' ;')
+                if k and v and k.lower() not in COOKIE_ATTRS:
                     cookies_dict[k] = v
 
-    # Bare sessionid token
-    if not cookies_dict and len(env_val) > 10 and " " not in env_val:
-        cookies_dict["sessionid"] = env_val
+    # Bare Instagram sessionid token
+    if allow_bare_sessionid and not cookies_dict and len(env_val) > 10 and not any(c.isspace() for c in env_val):
+        clean_token = _clean_cookie_field(env_val).strip('"\' ;')
+        if clean_token:
+            cookies_dict["sessionid"] = clean_token
 
     for name, value in cookies_dict.items():
         clean = value.strip('"\' ;')
         for domain in fallback_domains:
-            entries.append((name, clean, domain, True))
+            norm_domain = _normalize_cookie_domain(domain)
+            if norm_domain:
+                entries.append((name, clean, norm_domain, True))
     return entries
 
 
-def _write_cookie_file(entries: list[tuple[str, str, str, bool]]) -> str | None:
-    """Write cookie tuples to a Netscape file in the temp dir; returns path or None."""
+def _format_netscape_line(
+    name: str,
+    value: str,
+    domain: str,
+    secure: bool,
+    expiry: int,
+    path: str = "/",
+) -> str | None:
+    clean_domain = _clean_cookie_field(domain).lower()
+    clean_name = _clean_cookie_field(name)
+    clean_value = _clean_cookie_field(value)
+    clean_path = _clean_cookie_field(path) or "/"
+    if not clean_path.startswith("/"):
+        clean_path = "/"
+    if not clean_domain or not clean_name:
+        return None
+    # MozillaCookieJar enforces: (domain_specified == "TRUE") == domain.startswith(".")
+    include_subdomains = "TRUE" if clean_domain.startswith(".") else "FALSE"
+    secure_flag = "TRUE" if secure else "FALSE"
+    return f"{clean_domain}\t{include_subdomains}\t{clean_path}\t{secure_flag}\t{int(expiry)}\t{clean_name}\t{clean_value}"
+
+
+def _build_cookie_object(name: str, value: str, domain: str, secure: bool, expiry: int, path: str = "/") -> Cookie | None:
+    clean_domain = _clean_cookie_field(domain).lower()
+    clean_name = _clean_cookie_field(name)
+    clean_value = _clean_cookie_field(value)
+    clean_path = _clean_cookie_field(path) or "/"
+    if not clean_path.startswith("/"):
+        clean_path = "/"
+    if not clean_domain or not clean_name:
+        return None
+    initial_dot = clean_domain.startswith(".")
+    return Cookie(
+        0, clean_name, clean_value,
+        None, False,
+        clean_domain, initial_dot, initial_dot,
+        clean_path, False,
+        bool(secure),
+        int(expiry), False,
+        None, None, {},
+    )
+
+
+def _entries_to_cookies(entries: list[tuple[str, str, str, bool]]) -> list[Cookie]:
+    expiry = int(time.time()) + 31536000
+    cookies = []
+    for name, value, domain, secure in entries:
+        cookie = _build_cookie_object(name, value, domain, secure, expiry)
+        if cookie is not None:
+            cookies.append(cookie)
+    return cookies
+
+
+_COOKIE_FILE_CACHE: dict[str, tuple[int, int, list[Cookie]]] = {}
+_COOKIE_FILE_LOCK = threading.Lock()
+
+
+def _load_cookies_from_file(path: str) -> list[Cookie]:
+    """Load cookies from a Netscape file in memory with mtime/size caching."""
+    try:
+        abs_path = os.path.abspath(path)
+        st = os.stat(abs_path)
+        with _COOKIE_FILE_LOCK:
+            cached = _COOKIE_FILE_CACHE.get(abs_path)
+            if cached and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+                return [copy.copy(c) for c in cached[2]]
+    except OSError:
+        return []
+
+    loaded: list[Cookie] = []
+    try:
+        jar = YoutubeDLCookieJar(path)
+        jar.load(ignore_discard=True, ignore_expires=True)
+        loaded = list(jar)
+    except (LoadError, OSError, ValueError):
+        try:
+            with open(path, "r", encoding="utf-8", errors="replace") as f:
+                raw = f.read()
+            loaded = _entries_to_cookies(_parse_netscape_lines(raw))
+        except OSError:
+            return []
+
+    with _COOKIE_FILE_LOCK:
+        _COOKIE_FILE_CACHE[abs_path] = (st.st_mtime_ns, st.st_size, loaded)
+    return [copy.copy(c) for c in loaded]
+
+
+def _write_cookie_file(entries: list[tuple[str, str, str, bool]], filename: str = "cookies.txt") -> str | None:
+    """Write cookie tuples to a strictly valid Netscape file in the temp dir; returns path or None."""
     if not entries:
         return None
     expiry = int(time.time()) + 31536000
@@ -182,49 +379,96 @@ def _write_cookie_file(entries: list[tuple[str, str, str, bool]]) -> str | None:
         "# This is a generated file!  Do not edit.",
         "",
     ]
+    body_count = 0
     for name, value, domain, secure in entries:
-        lines.append(f"{domain}\tTRUE\t/\t{str(secure).upper()}\t{expiry}\t{name}\t{value}")
-    target_path = os.path.join(tempfile.gettempdir(), "cookies.txt")
-    with open(target_path, "w", encoding="utf-8") as f:
+        row = _format_netscape_line(name, value, domain, secure, expiry)
+        if row:
+            lines.append(row)
+            body_count += 1
+    if not body_count:
+        return None
+    safe_name = os.path.basename(filename) or "cookies.txt"
+    target_path = os.path.join(tempfile.gettempdir(), safe_name)
+    with open(target_path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
+    try:
+        os.chmod(target_path, 0o600)
+    except OSError:
+        pass
     return target_path
 
 
-def ensure_cookie_file() -> str | None:
+def load_cookies(platform: str | None = None) -> list[Cookie]:
     """
-    Ensures a valid Netscape-formatted cookie file exists.
-    Checks:
-    1. Local cookies.txt
-    2. INSTAGRAM_COOKIE or INSTAGRAM_SESSIONID environment variable (Instagram domains)
-    3. YOUTUBE_COOKIE environment variable (YouTube/Google domains)
-    Supports Netscape format, JSON format from extensions, key-value pairs, and bare tokens.
+    Load cookies into memory, keeping YouTube (cookies.txt / YOUTUBE_COOKIE)
+    and Instagram (INSTAGRAM_COOKIE / INSTAGRAM_SESSIONID) cleanly separated.
     """
-    if os.path.exists("cookies.txt"):
-        return "cookies.txt"
+    if platform is None:
+        return load_cookies("instagram") + load_cookies("youtube")
 
-    entries: list[tuple[str, str, str, bool]] = []
-    instagram = os.environ.get("INSTAGRAM_COOKIE") or os.environ.get("INSTAGRAM_SESSIONID")
-    if instagram:
-        entries.extend(_parse_env_cookies(instagram, INSTAGRAM_DOMAINS))
-    youtube = os.environ.get("YOUTUBE_COOKIE")
-    if youtube:
-        entries.extend(_parse_env_cookies(youtube, YOUTUBE_DOMAINS))
+    if platform == "instagram":
+        ig_env = os.environ.get("INSTAGRAM_COOKIE") or os.environ.get("INSTAGRAM_SESSIONID")
+        if ig_env:
+            cookies = _entries_to_cookies(_parse_env_cookies(ig_env, INSTAGRAM_DOMAINS, allow_bare_sessionid=True))
+            if cookies:
+                return [c for c in cookies if _domain_matches_platform(c.domain, "instagram")]
+        if os.path.exists("cookies.txt"):
+            return [c for c in _load_cookies_from_file("cookies.txt") if _domain_matches_platform(c.domain, "instagram")]
+        return []
 
-    return _write_cookie_file(entries)
+    if platform == "youtube":
+        if os.path.exists("cookies.txt"):
+            yt_file_cookies = [
+                c for c in _load_cookies_from_file("cookies.txt")
+                if _domain_matches_platform(c.domain, "youtube")
+            ]
+            if yt_file_cookies:
+                return yt_file_cookies
+        yt_env = os.environ.get("YOUTUBE_COOKIE")
+        if yt_env:
+            cookies = _entries_to_cookies(_parse_env_cookies(yt_env, YOUTUBE_DOMAINS, allow_bare_sessionid=False))
+            return [c for c in cookies if _domain_matches_platform(c.domain, "youtube")]
+        return []
+
+    return []
+
+
+def ensure_cookie_file(platform: str | None = None) -> str | None:
+    """
+    Ensures a valid Netscape-formatted cookie file exists for the given platform.
+    Instagram prefers INSTAGRAM_COOKIE / INSTAGRAM_SESSIONID; YouTube prefers cookies.txt then YOUTUBE_COOKIE.
+    """
+    if platform == "youtube" and os.path.exists("cookies.txt"):
+        yt_cookies = [c for c in _load_cookies_from_file("cookies.txt") if _domain_matches_platform(c.domain, "youtube")]
+        if yt_cookies:
+            try:
+                YoutubeDLCookieJar("cookies.txt").load(ignore_discard=True, ignore_expires=True)
+                return "cookies.txt"
+            except (LoadError, OSError, ValueError):
+                return _write_cookie_file([(c.name, c.value or "", c.domain, bool(c.secure)) for c in yt_cookies], "cookies_youtube.txt")
+
+    cookies = load_cookies(platform)
+    if not cookies:
+        return None
+    filename = f"cookies_{platform}.txt" if platform in ("instagram", "youtube") else "cookies.txt"
+    return _write_cookie_file([(c.name, c.value or "", c.domain, bool(c.secure)) for c in cookies], filename)
+
 
 @app.api_route("/", methods=["GET", "HEAD", "OPTIONS", "POST"])
 @app.api_route("/health", methods=["GET", "HEAD", "OPTIONS", "POST"])
 def health_check():
     """UptimeRobot & Health Monitor Endpoint (Supports GET, HEAD, OPTIONS, POST)"""
-    cookie_path = ensure_cookie_file()
+    has_ig_cookies = bool(load_cookies("instagram"))
+    has_yt_cookies = bool(load_cookies("youtube"))
     ffmpeg_bin = get_ffmpeg_binary()
-    node_bin = shutil.which("node") or shutil.which("deno")
     js = get_js_runtimes()
     return {
         "status": "online",
         "service": "ClipHarbor yt-dlp Engine",
         "yt_dlp_version": yt_dlp.version.__version__,
-        "has_cookies": bool(cookie_path),
+        "has_cookies": has_ig_cookies or has_yt_cookies,
+        "has_instagram_cookies": has_ig_cookies,
+        "has_youtube_cookies": has_yt_cookies,
         "has_po_token": bool(os.environ.get("PO_TOKEN")),
         "has_ffmpeg": bool(shutil.which(ffmpeg_bin) or os.path.exists(ffmpeg_bin)),
         "js_runtimes": {name: cfg.get("path") for name, cfg in js.items()},
@@ -284,65 +528,131 @@ class MediaRedirect(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def stage_track(url, path, size, deadline):
-    # Some CDNs close long open-ended reads without returning an error. Check the
-    # byte positions and total before FFmpeg can label a partial track successful.
+STAGE_CHUNK_SIZE = 8 * 1024 * 1024
+STAGE_MAX_WORKERS = 4
+
+
+def _download_range_chunk(url, target, write_lock, start, end, size, deadline, cancel_event, single_full=False):
     opener = build_opener(MediaRedirect())
-    offset = 0
-    with open(path, "wb") as target:
-        while offset < size:
-            end = min(offset + 4 * 1024 * 1024, size) - 1
-            for attempt in range(3):
-                if time.monotonic() >= deadline:
-                    raise HTTPException(504, "Download timed out. Try a smaller resolution.")
-                req = MediaRequest(url, headers={"Range": f"bytes={offset}-{end}", "Accept-Encoding": "identity"})
-                try:
-                    with opener.open(req, timeout=20) as response:
-                        if response.status == 206:
-                            if response.headers.get("Content-Range") != f"bytes {offset}-{end}/{size}":
-                                raise HTTPException(502, "The source returned an unexpected part of the file.")
-                        elif response.status == 200 and offset == 0 and response.headers.get("Content-Length") == str(size):
-                            end = size - 1
-                        else:
-                            raise HTTPException(502, "The media host did not provide the expected file.")
-                        url = response.geturl()
-                        while offset <= end:
-                            if time.monotonic() >= deadline:
-                                raise HTTPException(504, "Download timed out. Try a smaller resolution.")
-                            part = response.read(min(end - offset + 1, 256 * 1024))
-                            if not part:
-                                raise EOFError
+    offset = start
+    chunk_end = end
+    chunk_url = url
+    while offset <= chunk_end:
+        for attempt in range(3):
+            if cancel_event.is_set():
+                return
+            if time.monotonic() >= deadline:
+                cancel_event.set()
+                raise HTTPException(504, "Download timed out. Try a smaller resolution.")
+            req = MediaRequest(chunk_url, headers={"Range": f"bytes={offset}-{chunk_end}", "Accept-Encoding": "identity"})
+            try:
+                with opener.open(req, timeout=20) as response:
+                    if response.status == 206:
+                        if response.headers.get("Content-Range") != f"bytes {offset}-{chunk_end}/{size}":
+                            cancel_event.set()
+                            raise HTTPException(502, "The source returned an unexpected part of the file.")
+                    elif single_full and response.status == 200 and offset == 0 and response.headers.get("Content-Length") == str(size):
+                        chunk_end = size - 1
+                    else:
+                        cancel_event.set()
+                        raise HTTPException(502, "The media host did not provide the expected file.")
+                    chunk_url = response.geturl()
+                    while offset <= chunk_end:
+                        if cancel_event.is_set():
+                            return
+                        if time.monotonic() >= deadline:
+                            cancel_event.set()
+                            raise HTTPException(504, "Download timed out. Try a smaller resolution.")
+                        part = response.read(min(chunk_end - offset + 1, 256 * 1024))
+                        if not part:
+                            raise EOFError
+                        with write_lock:
+                            target.seek(offset)
                             target.write(part)
-                            offset += len(part)
-                    break
-                except HTTPError as exc:
-                    logging.getLogger("uvicorn.error").warning("Media host returned HTTP %d", exc.code)
-                    if exc.code in (401, 403, 410):
-                        raise HTTPException(502, "The media host rejected the link. Try a fresh extraction.") from None
-                    if attempt == 2:
-                        raise HTTPException(502, "The source could not deliver this track.") from None
-                except (HTTPClientError, URLError, TimeoutError, ConnectionError, EOFError):
-                    if attempt == 2:
-                        raise HTTPException(502, "The media transfer was interrupted. Try again.") from None
+                        offset += len(part)
+                break
+            except HTTPException:
+                cancel_event.set()
+                raise
+            except HTTPError as exc:
+                logging.getLogger("uvicorn.error").warning("Media host returned HTTP %d", exc.code)
+                if exc.code in (401, 403, 410):
+                    cancel_event.set()
+                    raise HTTPException(502, "The media host rejected the link. Try a fresh extraction.") from None
+                if attempt == 2:
+                    cancel_event.set()
+                    raise HTTPException(502, "The source could not deliver this track.") from None
+            except (HTTPClientError, URLError, TimeoutError, ConnectionError, EOFError):
+                if attempt == 2:
+                    cancel_event.set()
+                    raise HTTPException(502, "The media transfer was interrupted. Try again.") from None
+
+
+def stage_track(url, path, size, deadline):
+    # Some CDNs throttle single connections or close long reads without error.
+    # Download larger files with parallel range workers and verify exact byte totals.
+    write_lock = threading.Lock()
+    cancel_event = threading.Event()
+    if size <= STAGE_CHUNK_SIZE:
+        with open(path, "wb") as target:
+            _download_range_chunk(url, target, write_lock, 0, size - 1, size, deadline, cancel_event, single_full=True)
+        return
+
+    ranges = [
+        (start, min(start + STAGE_CHUNK_SIZE, size) - 1)
+        for start in range(0, size, STAGE_CHUNK_SIZE)
+    ]
+    workers = min(STAGE_MAX_WORKERS, len(ranges))
+    with open(path, "w+b") as target:
+        target.truncate(size)
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [
+                pool.submit(_download_range_chunk, url, target, write_lock, start, end, size, deadline, cancel_event)
+                for start, end in ranges
+            ]
+            for fut in as_completed(futures):
+                try:
+                    fut.result()
+                except Exception:
+                    cancel_event.set()
+                    raise
 
 
 def stage_youtube_inputs(inputs, folder):
     paths = {}
     deadline = time.monotonic() + 360
+    to_stage = []
+    total_size = 0
+    for i, arg in enumerate(inputs):
+        if arg != "-i":
+            continue
+        url = inputs[i + 1]
+        size = youtube_file_size(url)
+        if size and url not in paths:
+            dest = os.path.join(folder, f"track{len(paths)}")
+            paths[url] = dest
+            to_stage.append((url, dest, size))
+            total_size += size
+
+    if to_stage:
+        if 2 * total_size > shutil.disk_usage(folder).free:
+            raise HTTPException(507, "Not enough temporary storage. Choose a smaller resolution.")
+        if len(to_stage) == 1:
+            stage_track(to_stage[0][0], to_stage[0][1], to_stage[0][2], deadline)
+        else:
+            # Stage video and audio tracks concurrently to overlap network transfer.
+            with ThreadPoolExecutor(max_workers=min(2, len(to_stage))) as pool:
+                futures = [pool.submit(stage_track, url, dest, size, deadline) for url, dest, size in to_stage]
+                for fut in as_completed(futures):
+                    fut.result()
+
     prepared = []
     start = 0
     for i, arg in enumerate(inputs):
         if arg != "-i":
             continue
         url = inputs[i + 1]
-        size = youtube_file_size(url)
-        if size:
-            if url not in paths:
-                if 2 * size > shutil.disk_usage(folder).free:
-                    raise HTTPException(507, "Not enough temporary storage. Choose a smaller resolution.")
-                dest = os.path.join(folder, f"track{len(paths)}")
-                stage_track(url, dest, size, deadline)
-                paths[url] = dest
+        if url in paths:
             # Only allow the expected local container, never a playlist or nested URL.
             mime = parse_qs(urlsplit(url).query).get("mime", [""])[0]
             demuxer = "matroska" if "webm" in mime else "mov"
@@ -358,7 +668,7 @@ def ffmpeg_failure(exc):
     raw = (exc.stderr or b"").decode("utf-8", errors="replace")
     reason = re.sub(r"https?://\S+|[^\s]*[?&]\S+|\S{80,}", "[redacted]", raw)
     lines = [line[:200] for line in reason.splitlines()
-             if not re.search(r"cookie|authorization|signature=|token=", line, re.I)]
+             if not re.search(r"cookie|authorization|signature=|token=|sessionid|csrftoken|ds_user_id|sapisid|__secure-|po_token|api[_-]?key|rapidapi|secret", line, re.I)]
     logging.getLogger("uvicorn.error").warning("FFmpeg exited %s: %s", exc.returncode, " | ".join(lines[-4:]))
     if "matches no streams" in raw or "empty output stream" in raw.lower():
         return HTTPException(422, "The source is missing a required track. Try another quality.")
@@ -401,7 +711,7 @@ def audio_only(url: str, filename: str = "audio.mp3", format: str = "mp3"):
     # Copy standalone YouTube tracks on the same host that obtained their signed URLs.
     # Combined sources must be demuxed, with the video explicitly excluded.
     outputs = {
-        "mp3": ("audio/mpeg", ["-c:a", "libmp3lame", "-q:a", "2"]),
+        "mp3": ("audio/mpeg", ["-threads", "0", "-c:a", "libmp3lame", "-q:a", "2"]),
         "m4a": ("audio/mp4", ["-c:a", "copy", "-movflags", "+faststart"]),
         "webm": ("audio/webm", ["-c:a", "copy"]),
     }
@@ -424,7 +734,7 @@ def mux_streams(video_url: str, audio_url: str | None = None, filename: str = "v
     params = parse_qs(urlsplit(audio_url or "").query)
     copy_aac = (media_origin(audio_url or "") == "https://www.youtube.com/"
                 and params.get("mime") == ["audio/mp4"] and params.get("itag", [""])[0] in ("139", "140", "141"))
-    audio_codec = ["-c:a", "copy"] if copy_aac else ["-c:a", "aac", "-b:a", "192k"]
+    audio_codec = ["-c:a", "copy"] if copy_aac else ["-threads", "0", "-c:a", "aac", "-b:a", "192k"]
     output = ["-abort_on", "empty_output_stream", "-map", "0:v:0", "-map", audio_map,
               "-c:v", "copy", *audio_codec, "-avoid_negative_ts", "make_zero",
               "-shortest", "-movflags", "+faststart"]
@@ -456,11 +766,13 @@ def stream(url: str, filename: str = "file"):
     mime = STREAM_MIME.get(ext, "application/octet-stream")
 
     opener = build_opener(HTTPRedirectHandler())
-    cookie_path = ensure_cookie_file()
-    if cookie_path:
+    platform = detect_platform(url)
+    cookies = load_cookies(platform) if platform in ("instagram", "youtube") else []
+    if cookies:
         try:
-            jar = MozillaCookieJar(cookie_path)
-            jar.load(ignore_discard=True, ignore_expires=True)
+            jar = CookieJar()
+            for cookie in cookies:
+                jar.set_cookie(cookie)
             opener.add_handler(HTTPCookieProcessor(jar))
         except Exception:
             pass
@@ -475,7 +787,7 @@ def stream(url: str, filename: str = "file"):
     def iter_chunks():
         try:
             while True:
-                chunk = resp.read(256 * 1024)
+                chunk = resp.read(512 * 1024)
                 if not chunk:
                     break
                 yield chunk
@@ -558,10 +870,14 @@ def build_media(info, platform, base_url):
         return (fmt.get("height") or 0, not is_manifest(fmt), fmt.get("ext") == "mp4", fmt.get("tbr") or 0)
 
     combined.sort(key=rank, reverse=True)
-    best_audio = max(audio, key=lambda f: (f.get("language_preference") or 0, not is_manifest(f),
-                                           f.get("abr") or f.get("tbr") or 0), default=None)
-    # Prefer an AAC (M4A) track for muxing so /mux can copy it instead of re-encoding.
-    aac_audio = next((f for f in audio if (f.get("ext") or "").lower() == "m4a"), None)
+    audio_rank = lambda f: (
+        not is_manifest(f),
+        f.get("language_preference") if f.get("language_preference") is not None else -1,
+        f.get("abr") or f.get("tbr") or 0,
+    )
+    best_audio = max(audio, key=audio_rank, default=None)
+    # Prefer the best AAC (M4A) track for muxing so /mux can copy it instead of re-encoding.
+    aac_audio = max((f for f in audio if (f.get("ext") or "").lower() == "m4a"), key=audio_rank, default=None)
     pair_source = aac_audio or best_audio
     source = best_audio or (combined[0] if combined else None)
     options = []
@@ -649,31 +965,122 @@ async def extract_media(request: Request, url: str = Query(None)):
     return await run_in_threadpool(extract_sync, target_url, str(request.base_url).rstrip("/"))
 
 
+def safe_extraction_error(exc: Exception) -> HTTPException:
+    """Log redacted diagnostics and return a safe error with zero secrets or paths."""
+    raw = str(exc or "")
+    logging.getLogger("uvicorn.error").warning(
+        "Extraction failed (%s): %s", type(exc).__name__, redact_secrets(raw)
+    )
+    if isinstance(exc, LoadError) or SECRET_ERROR_PATTERN.search(raw):
+        return HTTPException(502, "Server authentication configuration error. Please try again later.")
+    if re.search(r"private video|private account|age[- ]restrict|certain audiences|subscribers-only|this content isn't available|only available for registered users", raw, re.I):
+        return HTTPException(400, "This content is private or restricted by the source.")
+    if re.search(r"sign in to confirm|not a bot|cookies-from-browser|login required|requires authentication|empty media response|rate[- ]limit", raw, re.I):
+        return HTTPException(400, "This platform requires verification or temporarily limited this request. Try again later or use a different link.")
+    if re.search(r"video unavailable|not found|does not exist|has been removed|deleted|\b404\b|unsupported url", raw, re.I):
+        return HTTPException(404, "Could not find media at this link.")
+    return HTTPException(400, "Could not extract media from this link. Check that the link is public and try again.")
+
+
+_EXTRACT_CACHE: dict[tuple[str, str, str], tuple[float, dict]] = {}
+_EXTRACT_CACHE_LOCK = threading.Lock()
+_EXTRACT_CACHE_TTL = 120.0
+_EXTRACT_CACHE_MAX = 64
+
+
+def _min_signed_expiry(payload: dict) -> float | None:
+    """Inspect signed URL expire timestamps so cached results never serve expired links."""
+    earliest = None
+    items = [payload.get("data", {})]
+    if isinstance(items[0], dict) and isinstance(items[0].get("items"), list):
+        items.extend(items[0]["items"])
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        for opt in item.get("downloadOptions") or []:
+            if not isinstance(opt, dict):
+                continue
+            raw_url = opt.get("url") or ""
+            for candidate in (raw_url, *parse_qs(urlsplit(raw_url).query).get("url", []),
+                              *parse_qs(urlsplit(raw_url).query).get("video_url", []),
+                              *parse_qs(urlsplit(raw_url).query).get("audio_url", [])):
+                exp = parse_qs(urlsplit(candidate).query).get("expire", [""])[0]
+                if exp.isdigit():
+                    ts = float(exp)
+                    earliest = ts if earliest is None else min(earliest, ts)
+    return earliest
+
+
+def _get_cached_extract(key: tuple[str, str, str]) -> dict | None:
+    now = time.time()
+    with _EXTRACT_CACHE_LOCK:
+        entry = _EXTRACT_CACHE.get(key)
+        if not entry:
+            return None
+        expires_at, payload = entry
+        if now >= expires_at:
+            _EXTRACT_CACHE.pop(key, None)
+            return None
+        return copy.deepcopy(payload)
+
+
+def _set_cached_extract(key: tuple[str, str, str], payload: dict) -> None:
+    now = time.time()
+    expires_at = now + _EXTRACT_CACHE_TTL
+    signed_exp = _min_signed_expiry(payload)
+    if signed_exp is not None:
+        if signed_exp <= now + 60:
+            return
+        expires_at = min(expires_at, signed_exp - 60)
+    with _EXTRACT_CACHE_LOCK:
+        if len(_EXTRACT_CACHE) >= _EXTRACT_CACHE_MAX:
+            oldest = min(_EXTRACT_CACHE.items(), key=lambda kv: kv[1][0])[0]
+            _EXTRACT_CACHE.pop(oldest, None)
+        _EXTRACT_CACHE[key] = (expires_at, copy.deepcopy(payload))
+
+
 def extract_sync(target_url, base_url):
     platform = detect_platform(target_url)
+    is_story = platform == "instagram" and "/stories/" in target_url.lower()
+    cache_key = (platform, target_url, base_url)
+    if not is_story:
+        cached = _get_cached_extract(cache_key)
+        if cached is not None:
+            return cached
+
     ydl_opts = {
         'quiet': True,
         'no_warnings': True,
+        'no_color': True,
+        'logger': _QuietLogger(),
         'skip_download': True,
         'noplaylist': True,
         'playlistend': 20 if platform == 'instagram' else 1,
-        'socket_timeout': 15,
+        'socket_timeout': 10,
+        'retries': 2,
+        'extractor_retries': 2,
+        'writesubtitles': False,
+        'writeautomaticsub': False,
+        'getcomments': False,
         'js_runtimes': get_js_runtimes(),
     }
 
-    if platform in ("instagram", "youtube"):
-        cookie_path = ensure_cookie_file()
-        if cookie_path:
-            ydl_opts["cookiefile"] = cookie_path
+    cookies = load_cookies(platform) if platform in ("instagram", "youtube") else []
 
     if platform == "youtube":
+        yt_args = ydl_opts.setdefault("extractor_args", {}).setdefault("youtube", {})
+        yt_args["skip"] = ["translated_subs"]
+        yt_args["player_skip"] = ["initial_data"]
         po_token = os.environ.get("PO_TOKEN")
         if po_token:
-            ydl_opts.setdefault("extractor_args", {})["youtubelive"] = {"po_token": [po_token]}
-            ydl_opts.setdefault("extractor_args", {})["youtube"] = {"po_token": [po_token]}
+            ydl_opts["extractor_args"]["youtubelive"] = {"po_token": [po_token]}
+            yt_args["po_token"] = [po_token]
 
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            # Load cookies directly into memory so yt-dlp never fails on/overwrites a shared cookie file.
+            for cookie in cookies:
+                ydl.cookiejar.set_cookie(cookie)
             key = None
             if platform == "instagram":
                 for extractor in (InstagramStoryPhotosIE, InstagramPostPhotosIE):
@@ -693,16 +1100,25 @@ def extract_sync(target_url, base_url):
                             if exc.status_code != 422:
                                 raise
                     if items:
-                        return {"success": True, "data": {**items[0], "items": items}}
+                        result = {"success": True, "data": {**items[0], "items": items}}
+                        if not is_story:
+                            _set_cached_extract(cache_key, result)
+                        return result
                 info = entries[0] if entries else None
             if not info:
                 raise HTTPException(404, "Could not find media at this link.")
             if info.get("is_live"):
                 raise HTTPException(422, "Wait for the live stream to finish before downloading.")
-            return {"success": True, "data": build_media(info, platform, base_url)}
-    except yt_dlp.utils.DownloadError as exc:
-        message = re.sub(r"ERROR:\s*\[[^\]]+\]\s*", "", str(exc))
-        raise HTTPException(400, message) from exc
+            result = {"success": True, "data": build_media(info, platform, base_url)}
+            if not is_story:
+                _set_cached_extract(cache_key, result)
+            return result
+    except HTTPException:
+        raise
+    except (yt_dlp.utils.DownloadError, LoadError) as exc:
+        raise safe_extraction_error(exc) from None
+    except Exception as exc:
+        raise safe_extraction_error(exc) from None
 
 
 if __name__ == "__main__":

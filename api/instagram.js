@@ -85,6 +85,7 @@ async function extractViaEmbed(shortcode, allowPhoto) {
     try {
       const embedUrl = `https://www.instagram.com/p/${shortcode}/embed/captioned/`;
       const response = await fetch(embedUrl, {
+        signal: AbortSignal.timeout(5000),
         headers: {
           'User-Agent': ua,
           'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -187,6 +188,7 @@ async function extractViaPublicPage(shortcode, allowPhoto) {
   try {
     const pageUrl = 'https://www.instagram.com/' + (allowPhoto ? 'p/' : 'reel/') + shortcode + '/';
     const res = await fetch(pageUrl, {
+      signal: AbortSignal.timeout(5000),
       headers: {
         'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
@@ -250,6 +252,65 @@ function shortcodeToMediaId(shortcode) {
   return id.toString();
 }
 
+const COOKIE_ATTRS = new Set(['path', 'domain', 'expires', 'max-age', 'samesite', 'httponly', 'secure', 'priority', 'partitioned']);
+
+function cleanCookieField(val) {
+  return String(val || '').replace(/[\r\n\t\x00]+/g, '').trim();
+}
+
+export function buildInstagramCookieHeader(rawCookie) {
+  let raw = String(rawCookie || '').trim();
+  if (!raw) return '';
+  if (!raw.includes('\t') && (/\\t(?:TRUE|FALSE)\\t/i.test(raw) || (raw.startsWith('# Netscape') && raw.includes('\\n')))) {
+    raw = raw.replace(/\\r\\n/g, '\n').replace(/\\n/g, '\n').replace(/\\t/g, '\t');
+  }
+  const pairs = new Map();
+  const isInstagramDomain = domain => {
+    const host = cleanCookieField(domain).replace(/^\.+/, '').toLowerCase();
+    return host === 'instagram.com' || host.endsWith('.instagram.com');
+  };
+
+  if (raw.startsWith('# Netscape') || raw.startsWith('#HttpOnly_') || /\t(?:TRUE|FALSE)\t/i.test(raw)) {
+    for (let line of raw.split(/\r?\n/)) {
+      if (line.startsWith('#HttpOnly_')) line = line.slice('#HttpOnly_'.length);
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('$')) continue;
+      const parts = trimmed.split('\t');
+      if (parts.length < 7 || !isInstagramDomain(parts[0])) continue;
+      const name = cleanCookieField(parts[5]);
+      const value = cleanCookieField(parts[6]);
+      if (name && value) pairs.set(name, value);
+    }
+  } else if (raw.startsWith('[') && raw.endsWith(']')) {
+    try {
+      const items = JSON.parse(raw);
+      if (Array.isArray(items)) {
+        for (const item of items) {
+          if (!item || (item.domain && !isInstagramDomain(item.domain))) continue;
+          const name = cleanCookieField(item.name);
+          const value = cleanCookieField(item.value).replace(/^["']|["';\s]+$/g, '');
+          if (name && value) pairs.set(name, value);
+        }
+      }
+    } catch {
+      return '';
+    }
+  } else if (raw.includes('=')) {
+    for (const part of raw.split(/[;\r\n]+/)) {
+      const idx = part.indexOf('=');
+      if (idx <= 0) continue;
+      const name = cleanCookieField(part.slice(0, idx));
+      const value = cleanCookieField(part.slice(idx + 1)).replace(/^["']|["';\s]+$/g, '');
+      if (name && value && !COOKIE_ATTRS.has(name.toLowerCase())) pairs.set(name, value);
+    }
+  } else if (!/[\s\\]/.test(raw) && raw.length > 10) {
+    const token = cleanCookieField(raw).replace(/^["']|["';\s]+$/g, '');
+    if (token) pairs.set('sessionid', token);
+  }
+
+  return [...pairs.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+}
+
 // Strategy 3: Instagram Mobile / Internal API
 export async function extractViaMobileApi(link) {
   const mediaId = link.kind === 'story' ? link.id : shortcodeToMediaId(link.id);
@@ -260,7 +321,7 @@ export async function extractViaMobileApi(link) {
     `https://www.instagram.com/api/v1/media/${mediaId}/info/`
   ];
 
-  const cookie = process.env.INSTAGRAM_COOKIE || process.env.INSTAGRAM_SESSIONID || '';
+  const cookieHeader = buildInstagramCookieHeader(process.env.INSTAGRAM_COOKIE || process.env.INSTAGRAM_SESSIONID || '');
 
   for (const ep of endpoints) {
     try {
@@ -275,11 +336,11 @@ export async function extractViaMobileApi(link) {
         'Sec-Fetch-Mode': 'cors',
         'Sec-Fetch-Dest': 'empty'
       };
-      if (cookie && !/[\r\n]/.test(cookie) && !cookie.startsWith('[')) {
-        headers['Cookie'] = cookie.includes('sessionid=') ? cookie : `sessionid=${cookie};`;
+      if (cookieHeader) {
+        headers['Cookie'] = cookieHeader;
       }
 
-      const res = await fetch(ep, { headers, signal: AbortSignal.timeout(5000) });
+      const res = await fetch(ep, { headers, signal: AbortSignal.timeout(3000) });
       if (!res.ok) continue;
 
       const data = await res.json();
@@ -306,7 +367,10 @@ export async function getInstagramMedia(url, skipMobile = false) {
     throw new Error('This Story may have expired or require sign-in. Try a current public Story link.');
   }
   const post = link.kind === 'post';
-  const result = await extractViaEmbed(link.id, post) || await extractViaPublicPage(link.id, post);
+  const result = await Promise.any([
+    extractViaEmbed(link.id, post).then(r => r || Promise.reject(new Error('empty'))),
+    extractViaPublicPage(link.id, post).then(r => r || Promise.reject(new Error('empty')))
+  ]).catch(() => null);
   if (result) return result;
   throw new Error('Instagram could not provide media for this link. Check that the post is public.');
 }
