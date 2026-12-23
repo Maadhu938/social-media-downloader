@@ -83,7 +83,7 @@ export async function verificationToken(container, status, active) {
   const check = warmVerification(container, active);
   if (check.used) throw Error('Finish the current check before starting another download.');
   check.used = true;
-  status('Checking with Cloudflare�');
+  status('Checking with Cloudflare…');
   const timer = setTimeout(() => {
     if (!active()) return;
     status('Complete the Cloudflare check below.');
@@ -126,12 +126,13 @@ export async function prepareFile(id, type, quality, status, active, token = '',
     outputFormat:video ? 'mp4' : 'mp3',
     ...(video ? {quality:/^\d{2,4}p$/.test(quality) ? quality : 'best'} : {})
   };
+  const start = Date.now();
   let {downloadId,audioFile,browserJob} = await request('/api/youtube-job', {
     method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...body, token, browserFirst}),
     signal:AbortSignal.timeout(video ? 45000 : 220000)
   });
   if (browserJob && active()) {
-    status('Starting the download from your browser…');
+    status('Waiting for the file service to start…');
     const job = await request(endpoint + '?wait=false', {
       method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body),
       signal:AbortSignal.timeout(60000)
@@ -140,10 +141,9 @@ export async function prepareFile(id, type, quality, status, active, token = '',
   }
   if (!video && /^https:\/\/api\.samplecut\.app\/d\/[a-z0-9-]+$/i.test(audioFile)) return {href:audioFile};
   if (typeof downloadId !== 'string' || !/^[a-zA-Z0-9_-]{8,100}$/.test(downloadId)) throw Error('Invalid download ID.');
-  const start = Date.now();
-  while (Date.now() - start < 240000) {
-    const elapsed = Date.now() - start;
-    await new Promise(resolve => setTimeout(resolve, elapsed < 30000 ? 1500 : 3000));
+  const accepted = Date.now();
+  while (Date.now() - accepted < 240000) {
+    await new Promise(resolve => setTimeout(resolve, Date.now() - accepted < 30000 ? 1500 : 3000));
     if (!active()) throw new DOMException('Canceled','AbortError');
     const job = await request(endpoint + '/' + downloadId);
     if (job.status === 'completed') {

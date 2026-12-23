@@ -540,6 +540,10 @@ function saveBlob(file, filename) {
   setTimeout(() => URL.revokeObjectURL(anchor.href), 60000);
 }
 
+// Reuse a recent completed attachment only in this page. Never put provider
+// tickets in localStorage, and keep each resolution and audio format separate.
+const readyAttachments = new WeakMap();
+
 async function saveMedia(link, media, opt, type) {
   if (link.getAttribute('aria-busy') === 'true') return;
   const caption = link.querySelector('span');
@@ -554,20 +558,27 @@ async function saveMedia(link, media, opt, type) {
   deviceSave.hidden = true;
   const active = () => AppState.currentMedia === media && link.isConnected;
   const id = !desktop && media.platform === 'youtube' && youtubeId(media.originalUrl);
-  function startDownload(href) {
+  function startDownload(href, bytes) {
     if (!active()) return;
     const ready = document.createElement('a');
     ready.href = href;
-    ready.download = link.download;
+    ready.download = link.download || opt.filename || ('youtube_' + id + (video ? '.mp4' : '.mp3'));
     ready.rel = 'noreferrer';
-    ready.textContent = 'Download ' + (opt.format || type).toUpperCase();
-    status('If the download hasn’t started, tap below.');
+    ready.textContent = 'Download ' + (opt.format || type).toUpperCase() +
+      (bytes ? ' (' + (bytes / 1048576).toFixed(1) + ' MB)' : '');
+    status('If the download hasnâ€™t started, tap below.');
     deviceSave.replaceChildren(ready);
     deviceSave.hidden = false;
     ready.click();
   }
   status(video ? 'Preparing video with sound. Keep this page open.' : 'Preparing audio. Keep this page open.');
   try {
+    const recent = id && readyAttachments.get(opt);
+    if (recent && Date.now() < recent.expires) {
+      // A second click can start a fresh job if the provider retired this URL.
+      readyAttachments.delete(opt);
+      return startDownload(recent.href, recent.bytes);
+    }
     let file;
     const hostedFirst = id && media.externalTracks && (video || opt.format === 'mp3');
     const sources = desktop ? ['http://127.0.0.1:18798/save'] : [link.href];
@@ -591,7 +602,7 @@ async function saveMedia(link, media, opt, type) {
         if (id) {
           const endpoint = new URL(url, location.href);
           if (endpoint.pathname === '/stream') {
-            status('Starting download…');
+            status('Starting downloadâ€¦');
             const check = await fetch(url, {method:'HEAD', signal:AbortSignal.timeout(12000)});
             if (check.status === 204 && check.headers.get('content-type')?.startsWith(type + '/')) {
               return startDownload(url);
@@ -675,19 +686,8 @@ async function saveMedia(link, media, opt, type) {
         const quality = video && highest >= 1440 && parseInt(opt.quality) === highest ? 'best' : opt.quality;
         const jobFile = await prepareFile(id, type, quality, status, active, token, !opt.serverRetry);
         if (!active()) return;
-        // The provider serves attachments directly. Keep the link for browsers
-        // that require another tap after a long asynchronous operation.
-        const ready = document.createElement('a');
-        ready.href = jobFile.href;
-        ready.rel = 'noreferrer';
-        ready.download = 'youtube_' + id + (video ? '.mp4' : '.mp3');
-        ready.textContent = 'Download ' + (video ? 'MP4' : 'MP3') +
-          (jobFile.bytes ? ' (' + (jobFile.bytes / 1048576).toFixed(1) + ' MB)' : '');
-        status('File ready. If the download hasnâ€™t started, tap below.');
-        deviceSave.replaceChildren(ready);
-        deviceSave.hidden = false;
-        ready.click();
-        return;
+        if (jobFile.bytes) readyAttachments.set(opt, {...jobFile, expires:Date.now() + 120000});
+        return startDownload(jobFile.href, jobFile.bytes);
       } catch (error) {
         if (!active()) return;
         if (error.name === 'SecurityError') {
@@ -774,7 +774,7 @@ function renderDownloadOptions(media) {
 
       const direct = online() && !media.externalTracks && (opt.instant || (type === 'audio' && opt.proxyUrl?.includes('/stream?')));
       const badge = media.platform === 'youtube' && type === 'video' && ({'2160p':'4K','1440p':'QHD'})[opt.quality];
-      const name = type === 'audio' ? 'Audio Only' : badge ? badge + ' · ' + opt.quality + ' with sound' : opt.label || formats[type][0];
+      const name = type === 'audio' ? 'Audio Only' : badge ? badge + ' Â· ' + opt.quality + ' with sound' : opt.label || formats[type][0];
       const details = [opt.format?.toUpperCase(), opt.quality, opt.sizeEstimate, direct ? 'Instant' : null]
         .filter(value => value && !name.toLowerCase().includes(String(value).toLowerCase())).join(' Â· ');
       row.querySelector('.deck-format-name').textContent = name;

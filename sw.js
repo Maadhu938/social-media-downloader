@@ -4,13 +4,14 @@
  * Caches the application shell and same-origin static assets.
  */
 
-const CACHE_NAME = 'clipharbor-pwa-v13';
+const CACHE_NAME = 'clipharbor-pwa-v14';
 
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
   '/style.css',
   '/app.js',
+  '/assets/youtube-save.js',
   '/manifest.json',
   '/assets/figtree-normal.woff2',
   '/assets/newsreader-italic.woff2',
@@ -73,6 +74,24 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (url.origin !== self.location.origin) return;
+
+  // Keep download routing and verification in sync with the deployed API.
+  if (url.pathname === '/app.js' || url.pathname === '/assets/youtube-save.js') {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE_NAME);
+      try {
+        const response = await fetch(req, {cache:'no-cache'});
+        if (response.ok) {
+          await cache.put(req, response.clone()).catch(() => {});
+          return response;
+        }
+        return await cache.match(req) || response;
+      } catch {
+        return await cache.match(req) || Response.error();
+      }
+    })());
+    return;
+  }
 
   // 3. Navigation requests (HTML pages) -> Network First with Offline Cache Fallback
   if (req.mode === 'navigate') {
