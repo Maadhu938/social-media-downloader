@@ -299,7 +299,7 @@ async function handleDownloadSubmit(e) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ url, platform, retry }),
-        signal: AbortSignal.timeout(id ? 12000 : 65000)
+        signal: AbortSignal.timeout(65000)
       }).catch(() => null);
       json = res ? await res.json().catch(() => null) : null;
       if (res?.ok && json?.success) break;
