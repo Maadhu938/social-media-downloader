@@ -183,3 +183,26 @@ test('private responses do not trigger automatic retries', async t => {
   assert.equal(response.success,false);
   assert.equal(response.retryable,false);
 });
+
+test('slow YouTube extraction allows a usable backup before Render finishes', async t => {
+  let release;
+  const slow = new Promise(resolve => { release = resolve; });
+  const {run, calls} = await setup(t, (source, u) => {
+    if (u.pathname === '/health') return Response.json({has_ffmpeg:true});
+    if (source !== 'rapid') return slow;
+    return Response.json({medias:[
+      {type:'video', quality:'2160p', url:cdn+'itag=401&mime=video%2Fmp4'},
+      {type:'audio', quality:'129kbps', url:audio, extension:'m4a'}
+    ]});
+  });
+  const watchdog = setTimeout(() => release(rejected()), 5000);
+  try {
+    const result = await run('https://youtu.be/f7gmSKgWknM', 'auto');
+    assert.equal(result.data.downloadOptions[0].quality, '2160p');
+    assert.equal(new URL(result.data.downloadOptions[0].proxyUrl).searchParams.get('audio_url'), audio);
+    assert.deepEqual(calls, ['primary','rapid','primary-health']);
+  } finally {
+    clearTimeout(watchdog);
+    release(Response.json(sample));
+  }
+});
