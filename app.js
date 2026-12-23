@@ -292,6 +292,7 @@ async function handleDownloadSubmit(e) {
   const platform = AppState.currentPlatform;
   const id = ['auto','youtube'].includes(platform) && youtubeId(url);
 
+  if (id) import('./assets/youtube-save.js').then(m => m.preloadVerification()).catch(() => {});
   try {
     let json;
     for (const retry of [false,true]) {
@@ -372,7 +373,7 @@ function stopPreview() {
 
 // Play the two adaptive tracks without downloading and merging an entire movie
 // just to preview it. Both media elements can follow CDN redirects natively.
-function setPreview(media, audioOnly, useEmbed = phone.matches || media.previewOnly) {
+function setPreview(media, audioOnly, useEmbed = phone.matches || media.previewOnly || media.externalTracks) {
   stopPreview();
   previewEvents = new AbortController();
   const options = { signal: previewEvents.signal };
@@ -568,6 +569,7 @@ async function saveMedia(link, media, opt, type) {
   status(video ? 'Preparing video with sound. Keep this page open.' : 'Preparing audio. Keep this page open.');
   try {
     let file;
+    const hostedFirst = id && media.externalTracks && (video || opt.format === 'mp3');
     const sources = desktop ? ['http://127.0.0.1:18798/save'] : [link.href];
     if (video && media.platform === 'twitter' && /^https:\/\/video\.twimg\.com\//.test(opt.url)) {
       sources.unshift(opt.url);
@@ -582,7 +584,7 @@ async function saveMedia(link, media, opt, type) {
     let firstError;
     // Skip proxy/backend round-trips when the user explicitly requests server-side MP3 conversion.
     // Otherwise try the direct backend (/stream for progressive/audio, /mux for DASH) first.
-    if (!opt.convertMp3) for (const url of sources.filter(Boolean)) {
+    if (!hostedFirst && !opt.convertMp3) for (const url of sources.filter(Boolean)) {
       if (!active()) return;
       try {
         let requestUrl = url;
@@ -662,16 +664,16 @@ async function saveMedia(link, media, opt, type) {
         let token;
         try {
           token = await verificationToken(document.getElementById('downloadVerification'), status, active);
-        } catch {
+        } catch (error) {
           retry = true;
-          return status('Cloudflare verification did not finish. Please retry.');
+          return status(error.message || 'Verification failed. Please retry.');
         }
         if (!active()) return;
         status(video ? 'Preparing MP4 with sound…' : 'Preparing MP3…');
         // The backup accepts best for its highest stream, including 4K.
         const highest = Math.max(...media.downloadOptions.filter(o => o.type === 'video').map(o => parseInt(o.quality) || 0));
         const quality = video && highest >= 1440 && parseInt(opt.quality) === highest ? 'best' : opt.quality;
-        const jobFile = await prepareFile(id, type, quality, status, active, token);
+        const jobFile = await prepareFile(id, type, quality, status, active, token, !opt.serverRetry);
         if (!active()) return;
         // The provider serves attachments directly. Keep the link for browsers
         // that require another tap after a long asynchronous operation.
@@ -692,6 +694,8 @@ async function saveMedia(link, media, opt, type) {
           retry = true;
           return status('Verification failed. Please retry.');
         }
+        // A retry can use the server path if this browser could not contact the provider.
+        opt.serverRetry = true;
         if (media.previewOnly || !firstError) throw error;
         status('Trying another download service…');
       }
@@ -703,7 +707,8 @@ async function saveMedia(link, media, opt, type) {
       return status('Could not reach desktop FFmpeg. Start the helper and allow local network access, then try Save again.');
     }
     retry = true;
-    if (id) status('The download services could not prepare this file. Retry or choose another quality.');
+    if (id && !video && opt.format && opt.format !== 'mp3') status('This track is unavailable. Choose MP3 or extract the link again.');
+    else if (id) status('The download services could not prepare this file. Retry or choose another quality.');
     else status(err instanceof TypeError ? 'Download interrupted. Check your connection.' : err.message);
   } finally {
     link.removeAttribute('aria-busy');
@@ -739,7 +744,8 @@ function renderDownloadOptions(media) {
   function select(type) {
     deviceSave.hidden = true;
     DOM.downloadStatus.textContent = '';
-    if (media.platform === 'youtube') setPreview(media, type === 'audio' && !media.previewOnly ? groups.audio[0] : null);
+    if (media.platform === 'youtube') setPreview(media, type === 'audio' && !media.previewOnly
+      ? groups.audio.find(o => o.format !== 'mp3') || (media.externalTracks ? null : groups.audio[0]) : null);
     for (const button of controls.children) {
       button.setAttribute('aria-pressed', String(button.dataset.type === type));
     }
@@ -751,7 +757,7 @@ function renderDownloadOptions(media) {
       // Show the best direct M4A and WebM tracks immediately without forcing slow M4A -> MP3 conversion.
       const seenFormats = new Set();
       displayOptions = [...rawAudio]
-        .sort((a, b) => Number((b.format || '').toLowerCase() === 'm4a') - Number((a.format || '').toLowerCase() === 'm4a')
+        .sort((a, b) => Number(b.format === (media.externalTracks ? 'mp3' : 'm4a')) - Number(a.format === (media.externalTracks ? 'mp3' : 'm4a'))
           || (parseFloat(b.quality) || 0) - (parseFloat(a.quality) || 0))
         .filter(opt => {
           const fmt = (opt.format || '').toLowerCase();
@@ -766,7 +772,7 @@ function renderDownloadOptions(media) {
       row.innerHTML = '<div class="deck-meta-info"><span class="deck-format-name"></span><span class="deck-format-sub"></span></div>' +
         '<a class="tactile-download-link">' + symbol('arrow_down_to_line') + '<span>Save</span></a>';
 
-      const direct = online() && (opt.instant || (type === 'audio' && opt.proxyUrl?.includes('/stream?')));
+      const direct = online() && !media.externalTracks && (opt.instant || (type === 'audio' && opt.proxyUrl?.includes('/stream?')));
       const badge = media.platform === 'youtube' && type === 'video' && ({'2160p':'4K','1440p':'QHD'})[opt.quality];
       const name = type === 'audio' ? 'Audio Only' : badge ? badge + ' � ' + opt.quality + ' with sound' : opt.label || formats[type][0];
       const details = [opt.format?.toUpperCase(), opt.quality, opt.sizeEstimate, direct ? 'Instant' : null]
@@ -775,7 +781,7 @@ function renderDownloadOptions(media) {
       row.querySelector('.deck-format-sub').textContent = details;
       const link = row.querySelector('a');
       const filename = opt.filename || [media.platform, media.id, type].join('_') + '.' + opt.format;
-      if (opt.hosted) {
+      if (opt.hosted || (online() && media.externalTracks && (type === 'video' || opt.format === 'mp3'))) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = link.className;
@@ -944,6 +950,7 @@ function saveToHistory(media) {
     videoUrl: media.videoUrl,
     previewAudioUrl: media.previewAudioUrl,
     previewMuxUrl: media.previewMuxUrl,
+    externalTracks: media.externalTracks,
     items: media.items,
     downloadOptions: media.downloadOptions,
     timestamp: Date.now()

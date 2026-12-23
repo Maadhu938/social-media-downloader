@@ -36,6 +36,12 @@ test('Turnstile validates the action and hostname before creating a job', async 
   await handler(req,res);
   assert.equal(res.code,200);
   assert.equal(jobs,1);
+  req.body.browserFirst = true;
+  assert.deepEqual(await handler(req,res), {success:true,data:{browserJob:true}});
+  assert.equal(jobs,1);
+  req.body.token = '';
+  await handler(req,res);
+  assert.equal(res.code,403);
 });
 
 const id = 'job-123456';
@@ -89,3 +95,36 @@ for (const type of ['audio','video']) {
     assert.equal(file.href,href);
   });
 }
+
+test('a temporary widget failure can recover without losing the waiting download', async t => {
+  const {verificationToken} = await import('../assets/youtube-save.js?check=retry');
+  t.mock.method(globalThis, 'fetch', async () => Response.json({siteKey:'test'}));
+  let removed = false;
+  globalThis.window = {turnstile:{
+    render(container, settings) {
+      settings['error-callback']('300001');
+      queueMicrotask(() => settings.callback('recovered'));
+      return 1;
+    },
+    remove(){removed = true;}
+  }};
+  t.after(() => {delete globalThis.window;});
+  assert.equal(await verificationToken({},()=>{},()=>true),'recovered');
+  assert.ok(removed);
+});
+
+test('an expired challenge releases the widget for the next Save', async t => {
+  const {verificationToken} = await import('../assets/youtube-save.js?check=expire');
+  t.mock.method(globalThis, 'fetch', async () => Response.json({siteKey:'test'}));
+  let attempt = 0;
+  globalThis.window = {turnstile:{
+    render(container, settings) {
+      if (++attempt === 1) settings['timeout-callback']();
+      else settings.callback('fresh');
+      return attempt;
+    }, remove(){}
+  }};
+  t.after(() => {delete globalThis.window;});
+  await assert.rejects(verificationToken({},()=>{},()=>true),/expired/);
+  assert.equal(await verificationToken({},()=>{},()=>true),'fresh');
+});

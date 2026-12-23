@@ -119,6 +119,7 @@ test('RapidAPI split streams keep the original signature, prefer AVC and AAC and
     assert.equal(data.id,'_biL-Rm6H-Y');
     assert.equal(data.videoUrl,video);
     assert.equal(data.previewAudioUrl,audio);
+    assert.equal(data.externalTracks,true);
     assert.deepEqual(data.downloadOptions.map(o=>o.format),['mp4','m4a','webm','mp3']);
     const [v,a]=data.downloadOptions;
     const mux = new URL(v.proxyUrl);

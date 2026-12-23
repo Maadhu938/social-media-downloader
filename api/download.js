@@ -300,7 +300,20 @@ async function resolveMedia(url, platform, retry = false) {
         && (platform === 'youtube' || !data.downloadOptions.some(o => o && classify(o) === 'audio'))) {
       backend = await findProcessor();
     }
-    return usableMedia(data, platform, url, backend || getBackendUrl());
+    const media = usableMedia(data, platform, url, backend || getBackendUrl());
+    // These links were issued to another extractor. Use them for the format
+    // list, and have the file provider resolve its own inputs from the video ID.
+    if (videoId && media) {
+      media.externalTracks = true;
+      const seen = new Set();
+      media.downloadOptions = media.downloadOptions.filter(o => {
+        if (o.type !== 'audio') return true;
+        if (seen.has(o.format)) return false;
+        seen.add(o.format);
+        return true;
+      });
+    }
+    return media;
   }
 
   if (ig) {

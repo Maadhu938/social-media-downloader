@@ -2,31 +2,62 @@
 const origin = 'https://save.brianrianrehan.com';
 const endpoint = origin + '/api/v1/download';
 
-let loading, pending;
-async function renderCheck(container, active) {
-  const config = await fetch('/api/youtube-job', {cache:'no-store',signal:AbortSignal.timeout(8000)});
-  if (!config.ok) throw Error('Verification unavailable.');
-  const {siteKey} = await config.json();
-  if (!siteKey) return '';
-  if (!window.turnstile) {
-    loading ||= new Promise((resolve,reject) => {
+let setup, pending;
+
+// Fetch public configuration and load the script while format lookup is running.
+// The widget is only mounted when its container is visible.
+export function preloadVerification() {
+  setup ||= (async () => {
+    const config = await fetch('/api/youtube-job', {cache:'no-store',signal:AbortSignal.timeout(8000)});
+    if (!config.ok) throw Error('Verification unavailable. Please retry.');
+    const {siteKey} = await config.json();
+    if (!siteKey || window.turnstile) return siteKey;
+    await new Promise((resolve,reject) => {
       const script = document.createElement('script');
       script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-      const timer = setTimeout(() => { script.remove(); reject(Error('Cloudflare did not load.')); }, 10000);
+      const fail = () => {
+        clearTimeout(timer);
+        script.remove();
+        reject(Error('Could not load Cloudflare. Allow challenges.cloudflare.com and retry.'));
+      };
+      const timer = setTimeout(fail, 12000);
+      script.onerror = fail;
       script.onload = () => { clearTimeout(timer); resolve(); };
-      script.onerror = () => { clearTimeout(timer); script.remove(); reject(Error('Cloudflare unavailable.')); };
       document.head.append(script);
     });
-    try { await loading; } catch (error) { loading = null; throw error; }
-  }
-  if (!active() || container.childElementCount) throw Error('Another verification is active.');
+    return siteKey;
+  })().catch(error => { setup = null; throw error; });
+  return setup;
+}
+
+function showCheck(container) {
+  container.scrollIntoView({block:'center', behavior:'instant'});
+}
+
+async function renderCheck(container, check) {
+  const key = await preloadVerification();
+  if (!key) return '';
+  if (!check.active() || pending !== check) throw Error('Download changed. Please retry.');
   let widget, timer;
   try {
     return await new Promise((resolve,reject) => {
-      timer = setTimeout(reject, 45000);
+      check.cancel = () => reject(Error('Download changed. Please retry.'));
+      const timeout = () => reject(Error('Verification expired. Press Retry to start a fresh check.'));
+      timer = setTimeout(timeout, 120000);
+      let errors = 0;
       widget = window.turnstile.render(container, {
-        sitekey:siteKey, action:'youtube_save', size:'flexible', callback:resolve,
-        'error-callback':reject, 'expired-callback':reject, 'timeout-callback':reject
+        sitekey:key, action:'youtube_save', size:'flexible', callback:resolve,
+        retry:'auto', 'retry-interval':2000,
+        'before-interactive-callback':() => { if (check.used) showCheck(container); },
+        'error-callback':code => {
+          const config = /^(1101|1102|4000)/.test(String(code));
+          if (config || ++errors >= 2) {
+            reject(Error(config ? 'Cloudflare is not configured for this site.' :
+              'Cloudflare could not verify this browser. Allow its widget and retry.'));
+          }
+          return true;
+        },
+        'expired-callback':timeout, 'timeout-callback':timeout
       });
     });
   } finally {
@@ -37,27 +68,30 @@ async function renderCheck(container, active) {
 
 export function warmVerification(container, active) {
   if (pending && pending.active() && Date.now() < pending.expires) return pending;
+  pending?.cancel?.();
   const check = {active, expires:Date.now() + 180000};
-  check.token = renderCheck(container,active).catch(() => {
+  pending = check;
+  check.token = renderCheck(container,check).catch(error => {
     if (pending === check) pending = null;
+    check.error = error;
     return null;
   });
-  pending = check;
   return check;
 }
 
 export async function verificationToken(container, status, active) {
   const check = warmVerification(container, active);
-  if (check.used) throw Error('Verification already in use.');
+  if (check.used) throw Error('Finish the current check before starting another download.');
   check.used = true;
-  status('Checking with Cloudflareâ€¦');
+  status('Checking with Cloudflare…');
   const timer = setTimeout(() => {
+    if (!active()) return;
     status('Complete the Cloudflare check below.');
-    container.scrollIntoView({block:'center'});
-  }, 1800);
+    showCheck(container);
+  }, 1500);
   try {
     const token = await check.token;
-    if (token === null) throw Error('Verification failed.');
+    if (token === null) throw check.error;
     return token;
   } finally {
     clearTimeout(timer);
@@ -84,7 +118,7 @@ async function request(url, options) {
   return json.data;
 }
 
-export async function prepareFile(id, type, quality, status, active, token = '') {
+export async function prepareFile(id, type, quality, status, active, token = '', browserFirst = false) {
   if (!/^[\w-]{11}$/.test(id) || !['video','audio'].includes(type)) throw Error('Invalid request.');
   const video = type === 'video';
   const body = {
@@ -93,7 +127,7 @@ export async function prepareFile(id, type, quality, status, active, token = '')
     ...(video ? {quality:/^\d{2,4}p$/.test(quality) ? quality : 'best'} : {})
   };
   let {downloadId,audioFile,browserJob} = await request('/api/youtube-job', {
-    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...body, token}),
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...body, token, browserFirst}),
     signal:AbortSignal.timeout(video ? 45000 : 220000)
   });
   if (browserJob && active()) {

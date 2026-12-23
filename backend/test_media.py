@@ -21,6 +21,24 @@ class MediaTests(unittest.TestCase):
     def options(self, *formats, platform="youtube"):
         return main.build_media({"formats": formats}, platform, "https://backend")["downloadOptions"]
 
+    def test_youtube_context_stays_on_own_track(self):
+        url = 'https://r.googlevideo.com/videoplayback?source=fixture'
+        jar = main._entries_to_cookies([('sample','test','.youtube.com',True)])
+        main.remember_tracks({'formats':[{'url':url, 'http_headers':{
+            'User-Agent':'extractor', 'Cookie':'private', 'Authorization':'private'}}]}, jar)
+        _, headers = main.youtube_request_context(url)
+        self.assertEqual(headers['User-Agent'], 'extractor')
+        self.assertNotIn('Cookie', headers)
+        self.assertNotIn('Authorization', headers)
+        _, other = main.youtube_request_context(url+'2')
+        self.assertNotEqual(other['User-Agent'], 'extractor')
+
+    def test_youtube_environment_overrides_old_file_and_is_domain_scoped(self):
+        with patch.dict(os.environ, {'YOUTUBE_COOKIE':'sample=fake'}), patch.object(main.os.path, 'exists', return_value=True), patch.object(main, '_load_cookies_from_file') as old:
+            cookies = main.load_cookies('youtube')
+            self.assertEqual([c.domain for c in cookies], ['.youtube.com'])
+            old.assert_not_called()
+
     def test_youtube_resolution_and_audio_choices(self):
         root = "https://v.googlevideo.com/"
         formats = [dict(url=root + str(h), height=h, vcodec="avc1", ext="mp4",

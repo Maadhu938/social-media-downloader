@@ -37,6 +37,11 @@ export default async function handler(req,res) {
     const host = (req.headers.host || '').split(':')[0].toLowerCase();
     if (!await verify(token, secret, host).catch(() => false)) return fail(403);
   }
+  // Let supported browsers submit directly after server-side verification.
+  // Older clients and retry requests retain the server-side provider chain.
+  if (req.body.browserFirst === true) {
+    return res.status(200).json({success:true,data:{browserJob:true}});
+  }
   const video = format === 'video';
   const body = {url, format, outputFormat:video ? 'mp4' : 'mp3'};
   if (video) body.quality = typeof quality === 'string' && /^\d{2,4}p$/.test(quality) ? quality : 'best';

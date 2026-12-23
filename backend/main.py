@@ -113,7 +113,7 @@ def get_ffmpeg_binary() -> str:
         return "ffmpeg"
 
 INSTAGRAM_DOMAINS = [".instagram.com"]
-YOUTUBE_DOMAINS = [".youtube.com", "youtubei.googleapis.com", ".googlevideo.com", ".youtubekids.com"]
+YOUTUBE_DOMAINS = [".youtube.com"]  # Raw cookie headers have no permission to cross domains.
 COOKIE_ATTRS = {"path", "domain", "expires", "max-age", "samesite", "httponly", "secure", "priority", "partitioned"}
 PLATFORM_COOKIE_ROOTS = {
     "instagram": ("instagram.com",),
@@ -418,17 +418,17 @@ def load_cookies(platform: str | None = None) -> list[Cookie]:
         return []
 
     if platform == "youtube":
+        yt_env = os.environ.get("YOUTUBE_COOKIE", "").strip()
+        if yt_env:
+            entries = _parse_env_cookies(yt_env, YOUTUBE_DOMAINS, allow_bare_sessionid=False)
+            return [c for c in _entries_to_cookies(entries) if _domain_matches_platform(c.domain, "youtube")]
         if os.path.exists("cookies.txt"):
             yt_file_cookies = [
                 c for c in _load_cookies_from_file("cookies.txt")
-                if _domain_matches_platform(c.domain, "youtube")
+                if _domain_matches_platform(c.domain, "youtube") and not c.is_expired()
             ]
             if yt_file_cookies:
                 return yt_file_cookies
-        yt_env = os.environ.get("YOUTUBE_COOKIE")
-        if yt_env:
-            cookies = _entries_to_cookies(_parse_env_cookies(yt_env, YOUTUBE_DOMAINS, allow_bare_sessionid=False))
-            return [c for c in cookies if _domain_matches_platform(c.domain, "youtube")]
         return []
 
     return []
@@ -437,9 +437,9 @@ def load_cookies(platform: str | None = None) -> list[Cookie]:
 def ensure_cookie_file(platform: str | None = None) -> str | None:
     """
     Ensures a valid Netscape-formatted cookie file exists for the given platform.
-    Instagram prefers INSTAGRAM_COOKIE / INSTAGRAM_SESSIONID; YouTube prefers cookies.txt then YOUTUBE_COOKIE.
+    Instagram prefers INSTAGRAM_COOKIE / INSTAGRAM_SESSIONID; YouTube prefers YOUTUBE_COOKIE then cookies.txt.
     """
-    if platform == "youtube" and os.path.exists("cookies.txt"):
+    if platform == "youtube" and not os.environ.get("YOUTUBE_COOKIE") and os.path.exists("cookies.txt"):
         yt_cookies = [c for c in _load_cookies_from_file("cookies.txt") if _domain_matches_platform(c.domain, "youtube")]
         if yt_cookies:
             try:
@@ -529,12 +529,53 @@ class MediaRedirect(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+# Keep only the extractor's non-secret request headers and domain-scoped
+# CDN cookies for exact URLs issued here. Never apply a session to pasted links.
+_track_contexts = {}
+_track_lock = threading.Lock()
+
+
+def remember_tracks(info, jar):
+    now = time.monotonic()
+    cdn_cookies = tuple(copy.copy(c) for c in jar if
+                        c.domain.lstrip(".").lower().endswith(".googlevideo.com")
+                        or c.domain.lstrip(".").lower() == "googlevideo.com")
+    with _track_lock:
+        for key in [key for key, item in _track_contexts.items() if item[0] <= now]:
+            del _track_contexts[key]
+        for fmt in info.get("formats") or []:
+            url = fmt.get("url") or ""
+            parsed = urlsplit(url)
+            if parsed.scheme != "https" or not (parsed.hostname or "").endswith(".googlevideo.com"):
+                continue
+            headers = {k: v for k, v in (fmt.get("http_headers") or {}).items()
+                       if k.lower() in ("user-agent", "accept", "accept-language", "origin", "referer")}
+            if len(_track_contexts) >= 1024:
+                _track_contexts.pop(next(iter(_track_contexts)))
+            _track_contexts[url] = (now + 600, headers, cdn_cookies)
+
+
+def youtube_request_context(url):
+    opener = build_opener(MediaRedirect())
+    headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.youtube.com/"}
+    with _track_lock:
+        context = _track_contexts.get(url)
+    if context and context[0] > time.monotonic():
+        headers.update(context[1])
+        if context[2]:
+            jar = CookieJar()
+            for cookie in context[2]:
+                jar.set_cookie(cookie)
+            opener.add_handler(HTTPCookieProcessor(jar))
+    return opener, headers
+
+
 STAGE_CHUNK_SIZE = 8 * 1024 * 1024
 STAGE_MAX_WORKERS = 4
 
 
 def _download_range_chunk(url, target, write_lock, start, end, size, deadline, cancel_event, single_full=False):
-    opener = build_opener(MediaRedirect())
+    opener, headers = youtube_request_context(url)
     offset = start
     chunk_end = end
     chunk_url = url
@@ -545,7 +586,7 @@ def _download_range_chunk(url, target, write_lock, start, end, size, deadline, c
             if time.monotonic() >= deadline:
                 cancel_event.set()
                 raise HTTPException(504, "Download timed out. Try a smaller resolution.")
-            req = MediaRequest(chunk_url, headers={"Range": f"bytes={offset}-{chunk_end}", "Accept-Encoding": "identity"})
+            req = MediaRequest(chunk_url, headers={**headers, "Range": f"bytes={offset}-{chunk_end}", "Accept-Encoding": "identity"})
             try:
                 with opener.open(req, timeout=20) as response:
                     if response.status == 206:
@@ -809,18 +850,17 @@ def stream(url: str, filename: str = "file", probe: bool = False):
     mime = STREAM_MIME.get(ext, "application/octet-stream")
 
     youtube = media_origin(url) == "https://www.youtube.com/"
-    opener = build_opener(MediaRedirect() if youtube else HTTPRedirectHandler())
-    platform = detect_platform(url)
-    cookies = load_cookies(platform) if platform in ("instagram", "youtube") else []
-    if cookies:
-        try:
+    if youtube:
+        opener, request_headers = youtube_request_context(url)
+    else:
+        opener = build_opener(HTTPRedirectHandler())
+        request_headers = {"User-Agent": "Mozilla/5.0", "Referer": media_origin(url)}
+        if detect_platform(url) == "instagram":
             jar = CookieJar()
-            for cookie in cookies:
+            for cookie in load_cookies("instagram"):
                 jar.set_cookie(cookie)
             opener.add_handler(HTTPCookieProcessor(jar))
-        except Exception:
-            pass
-    req = MediaRequest(url, headers={"User-Agent": "Mozilla/5.0", "Referer": "https://www.youtube.com/"})
+    req = MediaRequest(url, headers=request_headers)
     try:
         resp = opener.open(req, timeout=30)
     except HTTPError as exc:
@@ -1145,7 +1185,8 @@ def extract_sync(target_url, base_url):
     if platform == "youtube":
         yt_args = ydl_opts.setdefault("extractor_args", {}).setdefault("youtube", {})
         yt_args["skip"] = ["translated_subs"]
-        yt_args["player_skip"] = ["initial_data"]
+        # Keep the standard watch-page data, including the current session context.
+        ydl_opts["extractor_retries"] = 0
         po_token = os.environ.get("PO_TOKEN")
         if po_token:
             ydl_opts["extractor_args"]["youtubelive"] = {"po_token": [po_token]}
@@ -1185,6 +1226,8 @@ def extract_sync(target_url, base_url):
             if info.get("is_live"):
                 raise HTTPException(422, "Wait for the live stream to finish before downloading.")
             result = {"success": True, "data": build_media(info, platform, base_url)}
+            if platform == "youtube":
+                remember_tracks(info, ydl.cookiejar)
             if not is_story:
                 _set_cached_extract(cache_key, result)
             return result
