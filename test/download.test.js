@@ -158,3 +158,19 @@ test('prepareDownloads maps YouTube AAC itags 140/141 to m4a and Opus itag 251 t
   ] }, 'instagram').downloadOptions.find(o => o.type === 'audio');
   assert.equal(webm.format, 'webm');
 });
+
+test('only known combined MP4 skips muxing, with original audio and MP3 available', () => {
+  const root = 'https://v.googlevideo.com/videoplayback?itag=';
+  const {downloadOptions} = prepareDownloads({id:'abc', downloadOptions:[
+    {type:'video',url:root+'18',quality:'360p',format:'mp4'},
+    {type:'video',url:root+'137',quality:'1080p',format:'mp4',hasAudio:true},
+    {type:'audio',url:root+'140&mime=audio%2Fmp4',format:'m4a'}
+  ]}, 'youtube');
+  const [fast, hd, audio, mp3] = downloadOptions;
+  assert.equal(fast.instant,true);
+  assert.equal(new URL(fast.proxyUrl).pathname,'/stream');
+  assert.equal(new URL(hd.proxyUrl).searchParams.get('audio_url'),audio.url);
+  assert.equal(new URL(mp3.proxyUrl).pathname,'/audio');
+  assert.equal(new URL(mp3.proxyUrl).searchParams.get('url'),audio.url);
+  assert.equal(mp3.format,'mp3');
+});

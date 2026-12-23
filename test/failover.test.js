@@ -59,7 +59,7 @@ for (const [name, url] of Object.entries(urls)) {
       assert.equal(result.data.platform,name);
       const route = calls.filter(c => !c.includes('health'));
       assert.deepEqual(route, [...(name === 'instagram' ? ['native','native'] : []),
-        'rapid', ...(name === 'youtube' ? ['rapid'] : []), 'primary','secondary']);
+        ...(name === 'youtube' ? [] : ['rapid']), 'primary','secondary']);
       const track = result.data.downloadOptions.find(o => o.type === 'audio');
       assert.equal(new URL(track.proxyUrl).origin,secondary);
       assert.equal(track.fallbackBackend,primary);
@@ -119,7 +119,7 @@ test('RapidAPI split streams keep the original signature, prefer AVC and AAC and
     assert.equal(data.id,'_biL-Rm6H-Y');
     assert.equal(data.videoUrl,video);
     assert.equal(data.previewAudioUrl,audio);
-    assert.deepEqual(data.downloadOptions.map(o=>o.format),['mp4','m4a','webm']);
+    assert.deepEqual(data.downloadOptions.map(o=>o.format),['mp4','m4a','webm','mp3']);
     const [v,a]=data.downloadOptions;
     const mux = new URL(v.proxyUrl);
     assert.equal(mux.origin,secondary);
@@ -129,7 +129,7 @@ test('RapidAPI split streams keep the original signature, prefer AVC and AAC and
     assert.equal(new URL(a.proxyUrl).searchParams.get('url'),audio);
     assert.match(a.alternateUrl,/^\/api\/proxy/);
   }
-  assert.deepEqual(calls, ['rapid','primary-health','secondary-health']);
+  assert.deepEqual(calls, ['primary','secondary','rapid','primary-health','secondary-health','secondary','primary']);
 });
 
 test('early Instagram success selects a healthy audio processor without trying yt-dlp', async t => {
@@ -156,7 +156,7 @@ test('unusable 200 responses cannot prevent the second backend from answering', 
     ? Response.json({success:true,data:{downloadOptions:[{url:video,type:'video',hasAudio:false}]}})
     : Response.json(sample));
   assert.ok((await run('https://youtu.be/LpXSjf0qD74','youtube')).success);
-  assert.deepEqual(calls,['rapid','rapid','primary','secondary']);
+  assert.deepEqual(calls,['primary','secondary']);
 });
 
 test('a platform mismatch fails before contacting providers', async t => {

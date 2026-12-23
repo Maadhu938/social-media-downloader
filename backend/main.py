@@ -6,7 +6,7 @@ Includes support for authenticated sessions (cookies) and DASH stream muxing.
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse, Response
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from http.cookiejar import Cookie, CookieJar, LoadError
@@ -20,6 +20,7 @@ import json
 import time
 import shutil
 import tempfile
+import secrets
 import threading
 import subprocess
 import logging
@@ -706,8 +707,45 @@ def render_file(inputs, output, filename, ext, mime, inline=False):
         raise HTTPException(502, "Could not prepare this file. Extract the link again.") from exc
 
 
+# Hand completed files to the browser download manager without buffering a second
+# copy in the page. Keep abandoned downloads for at most five minutes.
+_ready_files = {}
+_ready_lock = threading.Lock()
+
+
+def delivery(response, prepare):
+    if not prepare:
+        return response
+    token = secrets.token_urlsafe(24)
+
+    def expire():
+        with _ready_lock:
+            unused = _ready_files.pop(token, None)
+        if unused:
+            unused[0].background.func()
+
+    timer = threading.Timer(300, expire)
+    timer.daemon = True
+    with _ready_lock:
+        _ready_files[token] = (response, timer)
+    timer.start()
+    return {"ticket": token, "bytes": os.path.getsize(response.path)}
+
+
+@app.get("/ready/{token}")
+def ready(token: str):
+    with _ready_lock:
+        entry = _ready_files.pop(token, None)
+    if not entry:
+        raise HTTPException(410, "This download expired. Please try again.")
+    response, timer = entry
+    timer.cancel()
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
 @app.get("/audio")
-def audio_only(url: str, filename: str = "audio.mp3", format: str = "mp3"):
+def audio_only(url: str, filename: str = "audio.mp3", format: str = "mp3", prepare: bool = False):
     # Copy standalone YouTube tracks on the same host that obtained their signed URLs.
     # Combined sources must be demuxed, with the video explicitly excluded.
     outputs = {
@@ -718,12 +756,12 @@ def audio_only(url: str, filename: str = "audio.mp3", format: str = "mp3"):
     if format not in outputs:
         raise HTTPException(400, "Unsupported audio format.")
     mime, codec = outputs[format]
-    return render_file(ffmpeg_input(url), ["-map", "0:a:0", "-vn", *codec], filename, format, mime)
+    return delivery(render_file(ffmpeg_input(url), ["-map", "0:a:0", "-vn", *codec], filename, format, mime), prepare)
 
 
 @app.get("/mux")
 def mux_streams(video_url: str, audio_url: str | None = None, filename: str = "video.mp4",
-                require_audio: bool = False, preview: bool = False):
+                require_audio: bool = False, preview: bool = False, prepare: bool = False):
     inputs = ffmpeg_input(video_url)
     if audio_url:
         inputs += ffmpeg_input(audio_url)
@@ -740,7 +778,7 @@ def mux_streams(video_url: str, audio_url: str | None = None, filename: str = "v
               "-shortest", "-movflags", "+faststart"]
     if preview:
         output.extend(["-t", "45"])
-    return render_file(inputs, output, filename, "mp4", "video/mp4", inline=preview)
+    return delivery(render_file(inputs, output, filename, "mp4", "video/mp4", inline=preview), prepare and not preview)
 
 
 STREAM_MIME = {
@@ -752,8 +790,13 @@ STREAM_MIME = {
 }
 
 
+@app.head("/stream")
+def check_stream(url: str, filename: str = "file"):
+    return stream(url, filename, probe=True)
+
+
 @app.get("/stream")
-def stream(url: str, filename: str = "file"):
+def stream(url: str, filename: str = "file", probe: bool = False):
     """Proxy a direct media URL to the client with no temp staging and no ffmpeg.
 
     Used for progressive video and audio-only tracks so the client downloads at
@@ -765,7 +808,8 @@ def stream(url: str, filename: str = "file"):
     ext = os.path.splitext(safe_name)[1].lower() or ".mp4"
     mime = STREAM_MIME.get(ext, "application/octet-stream")
 
-    opener = build_opener(HTTPRedirectHandler())
+    youtube = media_origin(url) == "https://www.youtube.com/"
+    opener = build_opener(MediaRedirect() if youtube else HTTPRedirectHandler())
     platform = detect_platform(url)
     cookies = load_cookies(platform) if platform in ("instagram", "youtube") else []
     if cookies:
@@ -784,6 +828,23 @@ def stream(url: str, filename: str = "file"):
     except (URLError, TimeoutError, OSError):
         raise HTTPException(502, "Could not reach the media source. Try again.") from None
 
+    length = resp.headers.get("Content-Length", "")
+    actual = resp.headers.get("Content-Type", "").split(";")[0].lower()
+    if ext == ".webm" and actual == "audio/webm":
+        mime = actual
+    expected = youtube_file_size(url)
+    if youtube and (resp.status != 200 or actual != mime or length == "0"
+                    or (expected and length and length != str(expected))):
+        resp.close()
+        raise HTTPException(502, "The source returned an incomplete or unexpected track.")
+    if probe:
+        try:
+            if not resp.read(1):
+                raise HTTPException(502, "Empty media response.")
+            return Response(status_code=204, media_type=mime, headers={"Cache-Control": "no-store"})
+        finally:
+            resp.close()
+
     def iter_chunks():
         try:
             while True:
@@ -795,7 +856,8 @@ def stream(url: str, filename: str = "file"):
             resp.close()
 
     headers = {"Content-Disposition": f"attachment; filename=\"{safe_name}\""}
-    length = resp.headers.get("Content-Length")
+    if expected:
+        length = str(expected)
     if length and length.isdigit():
         headers["Content-Length"] = length
     return StreamingResponse(iter_chunks(), media_type=mime, headers=headers)
@@ -894,7 +956,7 @@ def build_media(info, platform, base_url):
         if platform == "youtube" and ((video_only and not pair) or not media_origin(url)):
             continue
         progressive = (platform == "youtube" and not video_only and not is_manifest(fmt)
-                      and media_origin(url) and fmt.get("vcodec") not in (None, "none"))
+                      and fmt.get("acodec") and fmt.get("vcodec") not in (None, "none") and ext == "mp4")
         processed = False
         if progressive:
             processed = True
@@ -914,11 +976,24 @@ def build_media(info, platform, base_url):
         seen.add(height)
         options.append({"type": "video", "label": f"{quality} Video" if has_audio else f"{quality} Video Only",
                         "quality": quality, "format": ext, "url": url, "hasAudio": has_audio,
-                        "sizeEstimate": None if processed else size(fmt)})
+                        "instant": bool(progressive), "sizeEstimate": size(fmt) if progressive or not processed else None})
 
     options.sort(key=lambda opt: int(opt["quality"][:-1]) if opt["quality"].endswith("p") else 0, reverse=True)
     preview = next((f["url"] for f in combined if not is_manifest(f)), None)
-    if source:
+    sources = [source] if source else []
+    if platform == "youtube" and best_audio:
+        # Keep the best native track in each container, without transcoding.
+        sources = []
+        containers = set()
+        for track in sorted(audio, key=audio_rank, reverse=True):
+            container = track.get("ext")
+            if container == "mp4":
+                container = "m4a"
+            if container in ("m4a", "webm") and container not in containers and not is_manifest(track) and media_origin(track["url"]):
+                sources.append(track)
+                containers.add(container)
+        sources = sources or [best_audio]
+    for source in sources:
         url = source["url"]
         ext = (source.get("ext") or "m4a").lower()
         if ext == "mp4":

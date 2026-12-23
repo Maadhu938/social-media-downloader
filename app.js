@@ -514,7 +514,7 @@ function desktopRequest(link, type, format) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      type, format, source: params.get(type === 'audio' ? 'url' : 'video_url'),
+      type, format, source: params.get('video_url') || params.get('url'),
       audio: params.get('audio_url')
     })
   };
@@ -523,7 +523,7 @@ function desktopRequest(link, type, format) {
 function alternateProcessor(opt) {
   if (!opt?.fallbackBackend || !opt.proxyUrl) return null;
   const url = new URL(opt.proxyUrl, location.href);
-  if (!['/mux', '/audio'].includes(url.pathname)) return null;
+  if (!['/mux', '/audio', '/stream'].includes(url.pathname)) return null;
   return opt.fallbackBackend + url.pathname + url.search;
 }
 
@@ -552,6 +552,18 @@ async function saveMedia(link, media, opt, type) {
   deviceSave.hidden = true;
   const active = () => AppState.currentMedia === media && link.isConnected;
   const id = !desktop && media.platform === 'youtube' && youtubeId(media.originalUrl);
+  function startDownload(href) {
+    if (!active()) return;
+    const ready = document.createElement('a');
+    ready.href = href;
+    ready.download = link.download;
+    ready.rel = 'noreferrer';
+    ready.textContent = 'Download ' + (opt.format || type).toUpperCase();
+    status('If the download hasn�t started, tap below.');
+    deviceSave.replaceChildren(ready);
+    deviceSave.hidden = false;
+    ready.click();
+  }
   status(video ? 'Preparing video with sound. Keep this page open.' : 'Preparing audio. Keep this page open.');
   try {
     let file;
@@ -567,10 +579,26 @@ async function saveMedia(link, media, opt, type) {
         o.format === 'mp4' && o.proxyUrl?.startsWith('/api/proxy?'));
     if (localAudio) sources.push(localAudio.proxyUrl);
     let firstError;
-    // Try the direct backend (/stream for progressive/audio, /mux for DASH) first.
-    // The hosted job is only a fallback when the backend can't produce the file.
-    for (const url of sources) {
+    // Skip proxy/backend round-trips when the user explicitly requests server-side MP3 conversion.
+    // Otherwise try the direct backend (/stream for progressive/audio, /mux for DASH) first.
+    if (!opt.convertMp3) for (const url of sources.filter(Boolean)) {
+      if (!active()) return;
       try {
+        let requestUrl = url;
+        if (id) {
+          const endpoint = new URL(url, location.href);
+          if (endpoint.pathname === '/stream') {
+            status('Starting download�');
+            const check = await fetch(url, {method:'HEAD', signal:AbortSignal.timeout(12000)});
+            if (check.status === 204 && check.headers.get('content-type')?.startsWith(type + '/')) {
+              return startDownload(url);
+            }
+            if (check.status !== 405) throw new Error('Track unavailable.');
+          } else if (['/mux', '/audio'].includes(endpoint.pathname)) {
+            endpoint.searchParams.set('prepare', '1');
+            requestUrl = endpoint.href;
+          }
+        }
         const extract = url === localAudio?.proxyUrl;
         if (extract) status('Extracting audio from the video on this device…');
         // Don't abort large direct backend downloads on a short timeout.
@@ -580,7 +608,7 @@ async function saveMedia(link, media, opt, type) {
         const timeout = timeoutMs ? setTimeout(() => controller.abort(new Error('The download service timed out.')), timeoutMs) : null;
         let response;
         try {
-          response = await fetch(url, desktop ? desktopRequest(link, type, opt.format) : (timeout ? { signal: controller.signal } : undefined));
+          response = await fetch(requestUrl, desktop ? desktopRequest(link, type, opt.format) : (timeout ? { signal: controller.signal } : undefined));
         } finally { if (timeout) clearTimeout(timeout); }
         if (response.status === 422) {
           const details = await response.json().catch(() => null);
@@ -590,6 +618,11 @@ async function saveMedia(link, media, opt, type) {
           throw new Error(details?.detail || 'A required track is missing. Try another format.');
         }
         const mime = response.headers.get('content-type') || '';
+        if (id && requestUrl !== url && response.ok && mime.includes('application/json')) {
+          const {ticket, bytes} = await response.json();
+          if (!/^[a-zA-Z0-9_-]{32}$/.test(ticket) || !(bytes > 0)) throw new Error('Invalid download.');
+          return startDownload(new URL('/ready/' + ticket, requestUrl).href);
+        }
         if (!response.ok || !mime.startsWith((extract ? 'video' : type) + '/')) {
           const error = /json/.test(mime) ? await response.json().catch(() => null) : null;
           throw new Error(error?.detail || 'The source did not return a ' + type + ' file. Try another format.');
@@ -605,6 +638,7 @@ async function saveMedia(link, media, opt, type) {
         }
         break;
       } catch (err) {
+        file = undefined;
         firstError ||= err;
         if (url === sources.at(-1)) break;
         status('Trying another download service…');
@@ -621,7 +655,7 @@ async function saveMedia(link, media, opt, type) {
       return;
     }
     // Direct backend download unavailable — fall back to the hosted job (YouTube web only).
-    if (id) {
+    if (id && (video || !opt.format || opt.format === 'mp3')) {
       try {
         const { prepareFile, verificationToken } = await import('./assets/youtube-save.js');
         let token;
@@ -654,7 +688,7 @@ async function saveMedia(link, media, opt, type) {
           retry = true;
           return status('Verification failed. Please retry.');
         }
-        if (media.previewOnly) throw error;
+        if (media.previewOnly || !firstError) throw error;
         status('Trying another download service…');
       }
     }
@@ -686,7 +720,7 @@ function renderDownloadOptions(media) {
   for (const option of options) {
     // Do not offer old, unverified YouTube video links from local history.
     if (media.platform === 'youtube' && downloadType(option) === 'video' &&
-        (!option.hasAudio || !option.proxyUrl?.includes('require_audio=1'))) continue;
+        (!option.hasAudio || !(option.instant || option.proxyUrl?.includes('require_audio=1')))) continue;
     groups[downloadType(option)]?.push(option);
   }
   groups.audio = groups.audio.filter(a => !groups.video.some(v => v.url === a.url)
@@ -702,21 +736,37 @@ function renderDownloadOptions(media) {
       button.setAttribute('aria-pressed', String(button.dataset.type === type));
     }
     grid.replaceChildren();
-    const mp3 = type === 'audio' && online();
-    for (const opt of mp3 ? groups[type].slice(0, 1) : groups[type]) {
+    const isDirectYoutubeAudio = type === 'audio' && online();
+    const rawAudio = groups[type] || [];
+    let displayOptions = rawAudio;
+    if (isDirectYoutubeAudio) {
+      // Show the best direct M4A and WebM tracks immediately without forcing slow M4A -> MP3 conversion.
+      const seenFormats = new Set();
+      displayOptions = [...rawAudio]
+        .sort((a, b) => Number((b.format || '').toLowerCase() === 'm4a') - Number((a.format || '').toLowerCase() === 'm4a')
+          || (parseFloat(b.quality) || 0) - (parseFloat(a.quality) || 0))
+        .filter(opt => {
+          const fmt = (opt.format || '').toLowerCase();
+          if (!fmt || seenFormats.has(fmt)) return false;
+          seenFormats.add(fmt);
+          return true;
+        });
+    }
+    for (const opt of displayOptions) {
       const row = document.createElement('div');
       row.className = 'deck-item-row';
       row.innerHTML = '<div class="deck-meta-info"><span class="deck-format-name"></span><span class="deck-format-sub"></span></div>' +
         '<a class="tactile-download-link">' + symbol('arrow_down_to_line') + '<span>Save</span></a>';
 
+      const direct = online() && (opt.instant || (type === 'audio' && opt.proxyUrl?.includes('/stream?')));
       const name = type === 'audio' ? 'Audio Only' : opt.label || formats[type][0];
-      const details = mp3 ? 'MP3 · Original format as backup' : [opt.format?.toUpperCase(), opt.quality, opt.sizeEstimate]
+      const details = [opt.format?.toUpperCase(), opt.quality, opt.sizeEstimate, direct ? 'Instant' : null]
         .filter(value => value && !name.toLowerCase().includes(String(value).toLowerCase())).join(' · ');
       row.querySelector('.deck-format-name').textContent = name;
       row.querySelector('.deck-format-sub').textContent = details;
       const link = row.querySelector('a');
       const filename = opt.filename || [media.platform, media.id, type].join('_') + '.' + opt.format;
-      const proxy = opt.proxyUrl || (/\/(mux|audio)\?/.test(opt.url) ? opt.url
+      const proxy = opt.proxyUrl || (/\/(mux|audio|stream)\?/.test(opt.url) ? opt.url
         : '/api/proxy?' + new URLSearchParams({url: opt.url, filename}));
       if (!/^(https?:\/\/|\/api\/proxy\?)/i.test(proxy)) continue;
       link.href = proxy;
@@ -729,6 +779,16 @@ function renderDownloadOptions(media) {
         });
       }
       grid.appendChild(row);
+    }
+    if (isDirectYoutubeAudio && !displayOptions.some(o => o.format === "mp3")) {
+      const mp3Row = document.createElement('div');
+      mp3Row.className = 'deck-item-row';
+      mp3Row.innerHTML = '<div class="deck-meta-info"><span class="deck-format-name">Audio Only</span><span class="deck-format-sub">MP3 · Converts on server</span></div>' +
+        '<button type="button" class="tactile-download-link">' + symbol('arrow_down_to_line') + '<span>Convert</span></button>';
+      const mp3Btn = mp3Row.querySelector('button');
+      mp3Btn.setAttribute('aria-label', 'Convert Audio Only to MP3');
+      mp3Btn.onclick = () => saveMedia(mp3Btn, media, { format: 'mp3', quality: 'MP3', convertMp3: true }, 'audio');
+      grid.appendChild(mp3Row);
     }
   }
 
@@ -770,7 +830,7 @@ function renderDownloadOptions(media) {
 
 function renderMediaResult(result, index = 0, navigating = false) {
   if (result.timestamp && result.platform === 'youtube' && result.originalUrl && !result.previewMuxUrl &&
-      result.downloadOptions?.some(o => downloadType(o) === 'video')) {
+      result.downloadOptions?.some(o => downloadType(o) === 'video') && !result.downloadOptions.some(o => o.instant)) {
     switchPlatformTab('youtube');
     DOM.urlInput.value = result.originalUrl;
     updateUrlDetectionUI();

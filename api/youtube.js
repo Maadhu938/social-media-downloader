@@ -191,7 +191,7 @@ async function extractViaWatchPage(videoId) {
   return null;
 }
 
-export async function getYouTubeMedia(url, backendBase = (process.env.YTDLP_BACKEND_URL || 'https://savemanager-api.onrender.com').replace(/\/+$/, '')) {
+export async function getYouTubeMedia(url, backendBase = (process.env.YTDLP_BACKEND_URL || 'https://clipharbor-qv39.onrender.com').replace(/\/+$/, '')) {
   const videoId = extractYouTubeId(url);
   if (!videoId) {
     throw new Error('Invalid YouTube link. Please provide a valid YouTube Video or Shorts URL.');
@@ -220,7 +220,8 @@ export async function getYouTubeMedia(url, backendBase = (process.env.YTDLP_BACK
 
   const downloadOptions = [];
   const audio = result.streams.filter(s => /^audio\/(mp4|webm|mpeg|ogg|aac)\b/i.test(s.mimeType))
-    .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
+    .sort((a, b) => Number(b.mimeType.startsWith('audio/mp4')) - Number(a.mimeType.startsWith('audio/mp4'))
+      || (b.bitrate || 0) - (a.bitrate || 0))[0];
   const videos = result.streams.filter(s => s.mimeType?.startsWith('video/mp4'))
     .sort((a, b) => (b.height || 0) - (a.height || 0));
   let preview = null;
@@ -234,10 +235,14 @@ export async function getYouTubeMedia(url, backendBase = (process.env.YTDLP_BACK
     const params = new URLSearchParams({
       video_url: video.url, require_audio: '1', filename: 'youtube_' + videoId + '_' + quality + '.mp4'
     });
-    if (!combined) params.set('audio_url', audio.url);
+    if (combined) {
+      params.delete('video_url');
+      params.delete('require_audio');
+      params.set('url', video.url);
+    } else params.set('audio_url', audio.url);
     downloadOptions.push({
       type: 'video', hasAudio: true, label: quality + ' Video with sound',
-      quality, format: 'mp4', url: backendBase + '/mux?' + params
+      quality, format: 'mp4', instant: combined, url: backendBase + (combined ? '/stream?' : '/mux?') + params
     });
   }
   if (audio) {

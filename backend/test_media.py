@@ -21,6 +21,46 @@ class MediaTests(unittest.TestCase):
     def options(self, *formats, platform="youtube"):
         return main.build_media({"formats": formats}, platform, "https://backend")["downloadOptions"]
 
+    def test_youtube_resolution_and_audio_choices(self):
+        root = "https://v.googlevideo.com/"
+        formats = [dict(url=root + str(h), height=h, vcodec="avc1", ext="mp4",
+                        acodec="aac" if h == 360 else "none")
+                   for h in (360, 480, 720, 1080, 1440, 2160)]
+        options = self.options(*formats,
+            dict(url=root+"aac", ext="m4a", vcodec="none", acodec="aac", abr=128),
+            dict(url=root+"opus", ext="webm", vcodec="none", acodec="opus", abr=160))
+        self.assertEqual([o["quality"] for o in options[:6]], ["2160p","1440p","1080p","720p","480p","360p"])
+        for video in options[:5]:
+            self.assertTrue(video["hasAudio"])
+            self.assertEqual(parse_qs(urlsplit(video["url"]).query)["audio_url"], [root+"aac"])
+        self.assertTrue(options[5]["instant"])
+        self.assertEqual({o["format"] for o in options[6:]}, {"m4a", "webm"})
+
+    def test_stream_checks_bytes_and_audio_mime(self):
+        with patch.object(main, "build_opener") as opener:
+            upstream = opener.return_value.open.return_value
+            upstream.status = 200
+            upstream.headers = {"Content-Type": "audio/webm", "Content-Length": "4"}
+            upstream.read.return_value = b"x"
+            url = "https://v.googlevideo.com/play?clen=4"
+            self.assertEqual(main.check_stream(url, "audio.webm").media_type, "audio/webm")
+            upstream.read.return_value = b""
+            with self.assertRaises(HTTPException):
+                main.check_stream(url, "audio.webm")
+            with self.assertRaises(HTTPException):
+                main.check_stream(url, "video.mp4")
+
+    def test_ready_file_is_single_use(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, "file.mp4")
+            path.write_bytes(b"media")
+            response = main.FileResponse(path, filename="file.mp4")
+            result = main.delivery(response, True)
+            self.assertEqual(result["bytes"], 5)
+            self.assertIs(main.ready(result["ticket"]), response)
+            with self.assertRaises(HTTPException):
+                main.ready(result["ticket"])
+
     def test_platform_uses_host(self):
         self.assertEqual(main.detect_platform("https://m.youtube.com/watch?v=abc&ref=instagram.com"), "youtube")
         self.assertEqual(main.detect_platform("https://notyoutube.com/watch?v=abc"), "video")

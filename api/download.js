@@ -34,7 +34,7 @@ export function detectPlatform(url) {
 // YTDLP_BACKEND_URL_2 = secondary (new Render account)
 // Requests try primary first, fall over to secondary on failure.
 const backendUrls = [
-  (process.env.YTDLP_BACKEND_URL || 'https://savemanager-api.onrender.com').replace(/\/+$/, ''),
+  (process.env.YTDLP_BACKEND_URL || 'https://clipharbor-qv39.onrender.com').replace(/\/+$/, ''),
   process.env.YTDLP_BACKEND_URL_2?.replace(/\/+$/, '')
 ].filter(Boolean);
 
@@ -154,12 +154,22 @@ export function prepareDownloads(media, platform, backend = getBackendUrl()) {
     let url = new URL(opt.url);
     // Native, legacy and third-party video results must also pass the required audio map.
     if (platform === 'youtube' && opt.type === 'video') {
-      // Progressive single-file video: already a direct passthrough, keep it.
-      if (url.pathname === '/stream' && url.hostname === new URL(backend).hostname) {
+      const wrapped = url.pathname === '/stream' && url.hostname === new URL(backend).hostname;
+      const raw = wrapped ? url.searchParams.get('url') : opt.url;
+      const direct = URL.canParse(raw) && new URL(raw);
+      const google = direct && /(^|\.)googlevideo\.com$/i.test(direct.hostname);
+      const combined = google && (/^(18|22|37|38)$/.test(direct.searchParams.get('itag'))
+        || (wrapped && opt.instant && opt.hasAudio));
+      if (combined && !opt.audioUrl && opt.hasAudio !== false) {
         const quality = opt.quality || 'Original';
-        const vformat = opt.format || 'mp4';
-        return { type: 'video', quality, format: vformat, hasAudio: true, label: quality + ' Video with sound',
-          filename, sizeEstimate: opt.sizeEstimate || null, url: url.href, proxyUrl: url.href };
+        const mp4 = filename.replace(/\.[^.]+$/, '.mp4');
+        const stream = backend + '/stream?' + new URLSearchParams({url:raw, filename:mp4});
+        return {type:'video', quality, format:'mp4', hasAudio:true, label:quality + ' Video with sound',
+          instant:true, filename:mp4, sizeEstimate:opt.sizeEstimate || null, url:stream, proxyUrl:stream};
+      }
+      if (wrapped) {
+        if (!google) return null;
+        url = new URL(backend + '/mux?' + new URLSearchParams({video_url:raw, filename}));
       }
       if (url.pathname !== '/mux' || url.hostname !== new URL(backend).hostname) {
         if (!/(^|\.)googlevideo\.com$/i.test(url.hostname)) return null;
@@ -176,16 +186,31 @@ export function prepareDownloads(media, platform, backend = getBackendUrl()) {
     }
     if (platform === 'youtube' && audio && /(^|\.)googlevideo\.com$/i.test(url.hostname)
         && ['m4a', 'webm', 'mp3'].includes(format)) {
-      const params = new URLSearchParams({ url: opt.url, format, filename });
-      return { ...opt, filename, label: 'Audio Only', proxyUrl: backend + '/audio?' + params,
+      const endpoint = format === 'mp3' ? '/audio' : '/stream';
+      const params = format === 'mp3'
+        ? new URLSearchParams({ url: opt.url, format, filename })
+        : new URLSearchParams({ url: opt.url, filename });
+      return { ...opt, filename, label: 'Audio Only', proxyUrl: backend + endpoint + '?' + params,
         alternateUrl: '/api/proxy?' + new URLSearchParams({ url: opt.url, filename }) };
     }
     const processed = /^\/(audio|mux|stream)$/.test(url.pathname) && url.hostname === new URL(backend).hostname;
     // Use the configured external scheme, including behind a TLS-terminating proxy.
     const proxyUrl = processed ? backend + url.pathname + url.search
       : '/api/proxy?' + new URLSearchParams({ url: opt.url, filename });
-    return { ...opt, format, label: audio ? 'Audio Only' : opt.label, filename, proxyUrl };
+    return { ...opt, url: processed ? proxyUrl : opt.url, format, label: audio ? 'Audio Only' : opt.label, filename, proxyUrl };
   }).filter(Boolean);
+  if (platform === 'youtube') {
+    const tracks = media.downloadOptions.filter(o => o.type === 'audio');
+    const original = tracks.find(o => o.format === 'm4a') || tracks[0];
+    if (original && !tracks.some(o => o.format === 'mp3')) {
+      const source = new URL(original.proxyUrl, backend).searchParams.get('url');
+      if (source && URL.canParse(source) && /(^|\.)googlevideo\.com$/i.test(new URL(source).hostname)) {
+        const filename = 'youtube_' + media.id + '_audio.mp3';
+        const url = backend + '/audio?' + new URLSearchParams({url:source, format:'mp3', filename});
+        media.downloadOptions.push({type:'audio', label:'Audio Only', format:'mp3', filename, url, proxyUrl:url});
+      }
+    }
+  }
   const playable = media.downloadOptions.filter(o => o.type === 'video');
   if (playable.length && !media.videoUrl && !playable[0].url.includes('/mux?')) media.videoUrl = playable[0].url;
   if (!playable.length) media.videoUrl = null;
@@ -220,7 +245,8 @@ function usableMedia(data, platform, url, backend) {
     const alternate = backendUrls.find(base => base !== backend);
     const addFallback = option => {
       if (alternate && (option.proxyUrl.startsWith(backend + '/mux?') ||
-          option.proxyUrl.startsWith(backend + '/audio?'))) {
+          option.proxyUrl.startsWith(backend + '/audio?') ||
+          option.proxyUrl.startsWith(backend + '/stream?'))) {
         option.fallbackBackend = alternate;
       }
     };
@@ -281,7 +307,7 @@ async function resolveMedia(url, platform, retry = false) {
     const media = await prepare(await extractViaMobileApi(ig));
     if (media) return media;
   }
-  const providers = ['rapid', 'backend'];
+  const providers = videoId ? ['backend', 'rapid'] : ['rapid', 'backend'];
   for (const provider of providers) {
     if (provider === 'backend') {
       const result = await fetchFromYtDlpBackend(url, platform);
