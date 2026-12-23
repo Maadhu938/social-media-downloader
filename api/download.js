@@ -307,24 +307,46 @@ async function resolveMedia(url, platform, retry = false) {
     const media = await prepare(await extractViaMobileApi(ig));
     if (media) return media;
   }
-  const providers = videoId ? ['backend', 'rapid'] : ['rapid', 'backend'];
-  for (const provider of providers) {
-    if (provider === 'backend') {
-      const result = await fetchFromYtDlpBackend(url, platform);
-      if (result.restricted) throw new Error(result.error);
-      if (result.data) return result.data;
-      backend = result.backend;
-      error = result.error;
-    } else if (process.env.RAPIDAPI_KEY) {
-      try {
-        let result = await fetchFromRapidApi(url, platform, retry);
-        if (!result && videoId) result = await fetchFromRapidApi('https://youtu.be/' + videoId, platform);
-        const media = await prepare(result);
-        if (media) return media;
-      } catch (err) {
-        console.warn('Unusable RapidAPI result:', err.name);
-      }
+  async function rapid() {
+    if (!process.env.RAPIDAPI_KEY) return null;
+    try {
+      let result = await fetchFromRapidApi(url, platform, retry);
+      if (!result && videoId) result = await fetchFromRapidApi('https://youtu.be/' + videoId, platform);
+      return await prepare(result);
+    } catch (err) {
+      console.warn('Unusable RapidAPI result:', err.name);
+      return null;
     }
+  }
+
+  if (!videoId) {
+    const media = await rapid();
+    if (media) return media;
+  }
+  // Give the cookie-enabled extractor a head start. A sleeping host should
+  // not make YouTube wait for both Render timeouts before trying RapidAPI.
+  const extraction = fetchFromYtDlpBackend(url, platform);
+  let backup;
+  if (videoId && process.env.RAPIDAPI_KEY) {
+    let timer;
+    const early = await Promise.race([extraction, new Promise(resolve => {
+      timer = setTimeout(resolve, 2000);
+    })]);
+    clearTimeout(timer);
+    if (!early) {
+      backup = rapid();
+      const first = await Promise.race([extraction, backup.then(media => ({media}))]);
+      if (first.media) return first.media;
+    }
+  }
+  const result = await extraction;
+  if (result.restricted) throw new Error(result.error);
+  if (result.data) return result.data;
+  backend = result.backend;
+  error = result.error;
+  if (videoId) {
+    const media = await (backup || rapid());
+    if (media) return media;
   }
 
   const native = {

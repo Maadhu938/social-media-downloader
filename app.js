@@ -420,6 +420,7 @@ function setPreview(media, audioOnly, useEmbed = phone.matches || media.previewO
         audio.src = sources.shift();
         return;
       }
+      if (DOM.downloadOptionsGrid.querySelector('[aria-busy=true]') || !deviceSave.hidden) return;
       DOM.downloadStatus.textContent = 'Audio preview unavailable. Try Save or extract a fresh link.';
     }, options);
     return;
@@ -667,7 +668,10 @@ async function saveMedia(link, media, opt, type) {
         }
         if (!active()) return;
         status(video ? 'Preparing MP4 with sound…' : 'Preparing MP3…');
-        const jobFile = await prepareFile(id, type, opt.quality, status, active, token);
+        // The backup accepts best for its highest stream, including 4K.
+        const highest = Math.max(...media.downloadOptions.filter(o => o.type === 'video').map(o => parseInt(o.quality) || 0));
+        const quality = video && highest >= 1440 && parseInt(opt.quality) === highest ? 'best' : opt.quality;
+        const jobFile = await prepareFile(id, type, quality, status, active, token);
         if (!active()) return;
         // The provider serves attachments directly. Keep the link for browsers
         // that require another tap after a long asynchronous operation.
@@ -725,13 +729,17 @@ function renderDownloadOptions(media) {
   }
   groups.audio = groups.audio.filter(a => !groups.video.some(v => v.url === a.url)
     && a.label !== 'Audio Track (Original Sound)' && a.label !== 'Audio Only (MP3/AAC)');
+  if (media.previewOnly) {
+    groups.video.push({hosted:true, format:'mp4', quality:'best', label:'Best available video with sound'});
+    groups.audio.push({hosted:true, format:'mp3'});
+  }
   const online = () => media.platform === 'youtube' && (desktopSave.hidden || !useDesktop.checked) && youtubeId(media.originalUrl);
   useDesktop.onchange = () => select(controls.querySelector('[aria-pressed=true]')?.dataset.type || 'video');
 
   function select(type) {
     deviceSave.hidden = true;
     DOM.downloadStatus.textContent = '';
-    if (media.platform === 'youtube') setPreview(media, type === 'audio' ? groups.audio[0] : null);
+    if (media.platform === 'youtube') setPreview(media, type === 'audio' && !media.previewOnly ? groups.audio[0] : null);
     for (const button of controls.children) {
       button.setAttribute('aria-pressed', String(button.dataset.type === type));
     }
@@ -759,13 +767,25 @@ function renderDownloadOptions(media) {
         '<a class="tactile-download-link">' + symbol('arrow_down_to_line') + '<span>Save</span></a>';
 
       const direct = online() && (opt.instant || (type === 'audio' && opt.proxyUrl?.includes('/stream?')));
-      const name = type === 'audio' ? 'Audio Only' : opt.label || formats[type][0];
+      const badge = media.platform === 'youtube' && type === 'video' && ({'2160p':'4K','1440p':'QHD'})[opt.quality];
+      const name = type === 'audio' ? 'Audio Only' : badge ? badge + ' � ' + opt.quality + ' with sound' : opt.label || formats[type][0];
       const details = [opt.format?.toUpperCase(), opt.quality, opt.sizeEstimate, direct ? 'Instant' : null]
         .filter(value => value && !name.toLowerCase().includes(String(value).toLowerCase())).join(' · ');
       row.querySelector('.deck-format-name').textContent = name;
       row.querySelector('.deck-format-sub').textContent = details;
       const link = row.querySelector('a');
       const filename = opt.filename || [media.platform, media.id, type].join('_') + '.' + opt.format;
+      if (opt.hosted) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = link.className;
+        button.innerHTML = link.innerHTML;
+        button.setAttribute('aria-label', 'Save ' + name + ' ' + details);
+        button.onclick = () => saveMedia(button, media, opt, type);
+        link.replaceWith(button);
+        grid.appendChild(row);
+        continue;
+      }
       const proxy = opt.proxyUrl || (/\/(mux|audio|stream)\?/.test(opt.url) ? opt.url
         : '/api/proxy?' + new URLSearchParams({url: opt.url, filename}));
       if (!/^(https?:\/\/|\/api\/proxy\?)/i.test(proxy)) continue;
@@ -804,24 +824,6 @@ function renderDownloadOptions(media) {
     controls.appendChild(button);
   }
   if (controls.firstElementChild) select(controls.firstElementChild.dataset.type);
-  else if (media.previewOnly) {
-    setPreview(media, null, true);
-    // The hosted job API needs only a public video ID, even when format lookup fails.
-    for (const type of ['video','audio']) {
-      const row = document.createElement('div');
-      row.className = 'deck-item-row';
-      const label = type === 'video' ? 'MP4 with sound · Up to 720p' : 'Audio Only · MP3';
-      row.textContent = label;
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'tactile-download-link';
-      button.setAttribute('aria-label', 'Save ' + label);
-      button.innerHTML = symbol('arrow_down_to_line') + '<span>Save</span>';
-      button.onclick = () => saveMedia(button, media, {quality:'720p'}, type);
-      row.append(button);
-      grid.append(row);
-    }
-  }
   else {
     stopPreview();
     DOM.downloadStatus.textContent = 'No current formats. Extract this link again.';
