@@ -66,7 +66,8 @@ test('proxy preserves signed parameters and the audio MIME type', async t => {
   assert.match(headers['Content-Disposition'], /track_audio\.m4a/);
 });
 
-import { instagramLink, instagramItems, getInstagramMedia, buildInstagramCookieHeader } from '../api/instagram.js';
+import { instagramLink, instagramItems, getInstagramMedia, buildInstagramCookieHeader, resolveInstagramUrl } from '../api/instagram.js';
+import { fetchFromRapidApi } from '../api/rapidapi.js';
 
 test('YouTube videos must use a required audio map even if a fallback claims sound', () => {
   const url = 'https://v.googlevideo.com/watch';
@@ -173,4 +174,58 @@ test('only known combined MP4 skips muxing, with original audio and MP3 availabl
   assert.equal(new URL(mp3.proxyUrl).pathname,'/audio');
   assert.equal(new URL(mp3.proxyUrl).searchParams.get('url'),audio.url);
   assert.equal(mp3.format,'mp3');
+});
+
+test('instagramLink handles _userId suffix, story_media_id, and ignores unresolved /share tokens', () => {
+  assert.deepEqual(
+    instagramLink('https://m.instagram.com/stories/creator.name/1234567890123456789_987654321/'),
+    { kind: 'story', id: '1234567890123456789', username: 'creator.name' }
+  );
+  assert.deepEqual(
+    instagramLink('https://www.instagram.com/stories/creator.name/?story_media_id=1234567890123456789_111'),
+    { kind: 'story', id: '1234567890123456789', username: 'creator.name' }
+  );
+  assert.equal(instagramLink('https://www.instagram.com/share/reel/AbCdEf123/'), null);
+  assert.equal(instagramLink('https://www.instagram.com/share/p/AbCdEf123/'), null);
+  assert.equal(instagramLink('https://www.instagram.com/stories/creator/'), null);
+});
+
+test('resolveInstagramUrl follows Instagram /share redirects and blocks off-domain redirects', async t => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url.includes('/share/p/token1')) {
+      return new Response(null, { status: 302, headers: { Location: 'https://www.instagram.com/p/REAL123/' } });
+    }
+    return new Response(null, { status: 302, headers: { Location: 'https://evil.example/p/NOPE/' } });
+  });
+  assert.equal(await resolveInstagramUrl('https://www.instagram.com/share/p/token1/'), 'https://www.instagram.com/p/REAL123/');
+  assert.equal(await resolveInstagramUrl('https://www.instagram.com/share/p/evil/'), 'https://www.instagram.com/share/p/evil/');
+});
+
+test('RapidAPI routes IG stories to all-in-one and falls back to all-in-one for /p/ posts', async t => {
+  const prevKey = process.env.RAPIDAPI_KEY;
+  const prevHost = process.env.RAPIDAPI_HOST;
+  process.env.RAPIDAPI_KEY = 'local-test';
+  process.env.RAPIDAPI_HOST = 'all.p.rapidapi.com';
+  t.after(() => {
+    if (prevKey === undefined) delete process.env.RAPIDAPI_KEY; else process.env.RAPIDAPI_KEY = prevKey;
+    if (prevHost === undefined) delete process.env.RAPIDAPI_HOST; else process.env.RAPIDAPI_HOST = prevHost;
+  });
+
+  const called = [];
+  t.mock.method(globalThis, 'fetch', async url => {
+    called.push(new URL(url).hostname);
+    if (url.includes('instagram-reels-downloader-api')) {
+      return Response.json({ success: false, message: 'unsupported' });
+    }
+    return Response.json({ medias: [{ type: 'image', url: 'https://scontent.cdninstagram.com/photo.jpg' }] });
+  });
+
+  const story = await fetchFromRapidApi('https://www.instagram.com/stories/user/1234567890/', 'instagram');
+  assert.equal(story.downloadOptions[0].type, 'image');
+  assert.deepEqual(called, ['all.p.rapidapi.com']);
+
+  called.length = 0;
+  const post = await fetchFromRapidApi('https://www.instagram.com/p/AbCdEf/?igsh=123', 'instagram');
+  assert.equal(post.downloadOptions[0].type, 'image');
+  assert.deepEqual(called, ['instagram-reels-downloader-api.p.rapidapi.com', 'all.p.rapidapi.com']);
 });

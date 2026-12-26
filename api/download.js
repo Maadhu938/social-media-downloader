@@ -4,7 +4,7 @@
  * and resolves video download metadata and streams.
  */
 
-import { getInstagramMedia, instagramLink, extractViaMobileApi } from './instagram.js';
+import { getInstagramMedia, instagramLink, extractViaMobileApi, resolveInstagramUrl } from './instagram.js';
 import { getFacebookMedia } from './facebook.js';
 import { getPinterestMedia } from './pinterest.js';
 import { getYouTubeMedia, youtubeTracks, extractYouTubeId } from './youtube.js';
@@ -290,6 +290,7 @@ async function fetchFromYtDlpBackend(url, platform) {
 async function resolveMedia(url, platform, retry = false) {
   const videoId = platform === 'youtube' && extractYouTubeId(url);
   if (videoId) url = 'https://www.youtube.com/watch?v=' + videoId;
+  if (platform === 'instagram') url = await resolveInstagramUrl(url);
   const ig = platform === 'instagram' && instagramLink(url);
   let backend;
   let error;
@@ -380,7 +381,7 @@ async function resolveMedia(url, platform, retry = false) {
     }
   }
   const failure = new Error(error || 'No downloadable media found. Check that the link is public.');
-  failure.retryable = !error || /no (?:downloadable )?(?:media|video|formats)|timed? out|temporar|could not find media|could not provide a downloadable file/i.test(error);
+  failure.retryable = !error || /no (?:downloadable )?(?:media|video|formats)|timed? out|temporar|could not find media|could not provide (?:a downloadable file|media)/i.test(error);
   throw failure;
 }
 

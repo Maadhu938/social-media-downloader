@@ -406,3 +406,78 @@ class MediaTests(unittest.TestCase):
         audio = next(o for o in options if o['type'] == 'audio')
         self.assertEqual(audio['format'], 'm4a')
         self.assertEqual(urlsplit(audio['url']).path, '/stream')
+
+    def test_instagram_url_normalization_and_story_api_fallback(self):
+        self.assertEqual(
+            main._normalize_instagram_url('https://m.instagram.com/stories/creator/1234567890_999/'),
+            'https://www.instagram.com/stories/creator/1234567890/',
+        )
+
+        # Reject off-domain redirects from /share/
+        opener = Mock()
+        opener.open.side_effect = main.HTTPError(
+            'https://www.instagram.com/share/p/abc/', 302, 'Found', {'Location': 'https://evil.example/p/bad/'}, io.BytesIO()
+        )
+        with patch.object(main, 'build_opener', return_value=opener):
+            self.assertEqual(
+                main._normalize_instagram_url('https://www.instagram.com/share/p/abc/'),
+                'https://www.instagram.com/share/p/abc/',
+            )
+
+        # _extract_instagram_story_via_api handles video/photo and rejects private/expired/wrong-user
+        future = int(time.time()) + 3600
+        cookie = main._build_cookie_object('csrftoken', 'csrf_fake', '.instagram.com', True, future)
+        def make_api_resp(item):
+            resp = io.BytesIO(json.dumps({'items': [item]}).encode('utf-8'))
+            resp.status = 200
+            resp.__enter__ = lambda s: s
+            resp.__exit__ = lambda *a: None
+            return resp
+
+        api_opener = Mock()
+        api_opener.open.return_value = make_api_resp({
+            'pk': '1234567890',
+            'media_type': 1,
+            'expiring_at': future,
+            'user': {'username': 'creator', 'is_private': False},
+            'image_versions2': {'candidates': [{'url': 'https://scontent.cdninstagram.com/story.jpg'}]},
+        })
+        with patch.object(main, 'build_opener', return_value=api_opener):
+            info = main._extract_instagram_story_via_api('1234567890', 'creator', [cookie])
+            self.assertEqual(info['photo']['url'], 'https://scontent.cdninstagram.com/story.jpg')
+            self.assertEqual(api_opener.open.call_args.args[0].get_header('X-csrftoken'), 'csrf_fake')
+
+        class FailingStoryYDL:
+            def __init__(self, _opts):
+                self.cookiejar = YoutubeDLCookieJar()
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                pass
+            def add_info_extractor(self, _ext):
+                pass
+            def extract_info(self, *_args, **_kwargs):
+                raise main.yt_dlp.utils.DownloadError('This content is unreachable')
+
+        fallback_info = {
+            'id': '1234567890',
+            'description': 'Story photo',
+            'uploader': 'creator',
+            'photo': {'url': 'https://scontent.cdninstagram.com/story.jpg', 'width': 1080, 'height': 1920},
+            'formats': [{'url': 'https://scontent.cdninstagram.com/story.jpg', 'ext': 'jpg', 'format_id': 'photo'}],
+        }
+        with patch.object(main.yt_dlp, 'YoutubeDL', FailingStoryYDL), \
+                patch.object(main, '_extract_instagram_story_via_api', return_value=fallback_info):
+            res = main.extract_sync('https://www.instagram.com/stories/creator/1234567890_99/', 'https://backend')
+            self.assertTrue(res['success'])
+            self.assertEqual(res['data']['downloadOptions'][0]['type'], 'image')
+
+    def test_instagram_photos_handles_missing_width_in_candidates(self):
+        sample = {
+            'pk': '1234567',
+            'media_type': 1,
+            'image_versions2': {'candidates': [{'url': 'https://scontent.cdninstagram.com/still.jpg'}]},
+        }
+        with main.yt_dlp.YoutubeDL({'quiet': True}) as ydl:
+            raw = main.InstagramPostPhotosIE(ydl)._extract_product(sample, get_comments=False)
+            self.assertEqual(raw['photo']['url'], 'https://scontent.cdninstagram.com/still.jpg')

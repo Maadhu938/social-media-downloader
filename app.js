@@ -529,6 +529,60 @@ function alternateProcessor(opt) {
   return opt.fallbackBackend + url.pathname + url.search;
 }
 
+// Test external links in the background. They may be limited to the IP that
+// extracted them. Never wait on these checks when a user presses Save.
+const streamHosts = new WeakMap();
+
+function probeTracks(media) {
+  if (!media.externalTracks || streamHosts.has(media)) return;
+  const hosts = new Map();
+  streamHosts.set(media, hosts);
+  const options = media.downloadOptions;
+  const probe = async (opt, href) => {
+    try {
+      const endpoint = new URL(href);
+      if (endpoint.pathname !== '/stream') return;
+      const response = await fetch(endpoint, {method:'HEAD', signal:AbortSignal.timeout(5000)});
+      if (response.status === 204 && response.headers.get('content-type')?.startsWith(opt.type + '/')) {
+        const track = endpoint.searchParams.get('url');
+        if (!hosts.has(track)) hosts.set(track, endpoint.origin);
+      }
+    } catch { /* The hosted provider can still prepare the file. */ }
+  };
+  const audio = options.find(o => o.type === 'audio' && o.format === 'm4a') ||
+    options.find(o => o.type === 'audio' && o.format === 'webm');
+  for (const opt of [audio, ...options.filter(o => o.instant)].filter(Boolean)) {
+    for (const url of [opt.proxyUrl, alternateProcessor(opt)].filter(Boolean)) probe(opt, url);
+  }
+}
+
+function availableStream(media, opt) {
+  const hosts = streamHosts.get(media);
+  if (!hosts || !opt.proxyUrl) return null;
+  const endpoint = new URL(opt.proxyUrl, location.href);
+  const track = endpoint.searchParams.get('audio_url') || endpoint.searchParams.get('url');
+  const host = hosts.get(track);
+  return host ? host + endpoint.pathname + endpoint.search : null;
+}
+
+async function liveDownload(source, opt, video) {
+  const input = new URL(source, location.href);
+  if (input.pathname !== (video ? '/mux' : '/audio') || (!video && opt.format !== 'mp3')) return null;
+  const track = input.searchParams.get(video ? 'video_url' : 'url');
+  const sound = input.searchParams.get('audio_url');
+  if (!track || (video && !sound)) return null;
+  const endpoint = new URL('/live', input);
+  endpoint.searchParams.set('url', track);
+  if (video) endpoint.searchParams.set('audio_url', sound);
+  endpoint.searchParams.set('filename', opt.filename || 'youtube');
+  const response = await fetch(endpoint, {method:'POST', signal:AbortSignal.timeout(17000)});
+  if ([404,405,415,422,503].includes(response.status)) return null;
+  if (!response.ok) throw Error('Stream unavailable.');
+  const {ticket,streaming} = await response.json();
+  if (streaming !== true || !/^[a-zA-Z0-9_-]{32}$/.test(ticket)) throw Error('Invalid stream.');
+  return new URL('/ready/' + ticket, endpoint).href;
+}
+
 const deviceSave = document.getElementById('deviceSave');
 function saveBlob(file, filename) {
   const anchor = document.createElement('a');
@@ -580,13 +634,18 @@ async function saveMedia(link, media, opt, type) {
       return startDownload(recent.href, recent.bytes);
     }
     let file;
-    const hostedFirst = id && media.externalTracks && (video || opt.format === 'mp3');
+    const checked = id && availableStream(media, opt);
+    const hostedFirst = id && media.externalTracks && !checked && (video || opt.format === 'mp3');
     const sources = desktop ? ['http://127.0.0.1:18798/save'] : [link.href];
     if (video && media.platform === 'twitter' && /^https:\/\/video\.twimg\.com\//.test(opt.url)) {
       sources.unshift(opt.url);
     }
     const alternate = alternateProcessor(opt);
     if (!desktop && alternate) sources.push(alternate);
+    if (checked) {
+      // Do not replay an IP-bound track on a host that failed its probe.
+      sources.splice(0, sources.length, checked);
+    }
     if (!desktop && opt.alternateUrl) sources.push(opt.alternateUrl);
     const localAudio = !video && media.platform !== 'youtube' &&
       media.downloadOptions.find(o => downloadType(o) === 'video' && o.hasAudio !== false &&
@@ -601,6 +660,7 @@ async function saveMedia(link, media, opt, type) {
         let requestUrl = url;
         if (id) {
           const endpoint = new URL(url, location.href);
+          if (endpoint.pathname === '/stream' && checked) return startDownload(checked);
           if (endpoint.pathname === '/stream') {
             status('Starting download…');
             const check = await fetch(url, {method:'HEAD', signal:AbortSignal.timeout(12000)});
@@ -609,6 +669,11 @@ async function saveMedia(link, media, opt, type) {
             }
             if (check.status !== 405) throw new Error('Track unavailable.');
           } else if (['/mux', '/audio'].includes(endpoint.pathname)) {
+            status(video ? 'Starting video with sound…' : 'Starting MP3…');
+            const live = await liveDownload(url, opt, video);
+            if (live) return startDownload(live);
+            if (media.externalTracks) throw Error('Stream unavailable.');
+            status(video ? 'Preparing video with sound…' : 'Preparing audio…');
             endpoint.searchParams.set('prepare', '1');
             requestUrl = endpoint.href;
           }
@@ -879,6 +944,7 @@ function renderMediaResult(result, index = 0, navigating = false) {
   DOM.resultSection.style.display = 'block';
   if (media.platform === 'youtube' && (desktopSave.hidden || !useDesktop.checked)) {
     const active = () => AppState.currentMedia === media;
+    probeTracks(media);
     import('./assets/youtube-save.js').then(({warmVerification}) => {
       if (active()) warmVerification(document.getElementById('downloadVerification'), active);
     }).catch(() => {});

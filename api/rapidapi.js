@@ -26,21 +26,64 @@ function mediaOption(m, idx) {
   };
 }
 
-function cacheMedia(key, result) {
+function cacheMedia(key, result, skipCache = false) {
   let expires = Date.now() + CACHE_TTL_MS;
   result.downloadOptions = result.downloadOptions.filter(option => {
     if (!/^https?:\/\//i.test(option.url) || !URL.canParse(option.url)) return false;
-    const until = Number(new URL(option.url).searchParams.get('expire')) * 1000;
+    const params = new URL(option.url).searchParams;
+    const until = Number(params.get('expire')) * 1000;
     if (until && until <= Date.now()) return false;
     if (until) expires = Math.min(expires, until - 60000);
+    const oeHex = params.get('oe');
+    if (oeHex && /^[0-9a-f]+$/i.test(oeHex)) {
+      const oeMs = parseInt(oeHex, 16) * 1000;
+      if (oeMs && oeMs <= Date.now()) return false;
+      if (oeMs) expires = Math.min(expires, oeMs - 60000);
+    }
     return true;
   });
   if (!result.downloadOptions.length) return null;
   result.videoUrl = result.downloadOptions.find(o => o.type === 'video')?.url || null;
+  if (skipCache || expires <= Date.now() + 1000) return result;
   // Only cache raw provider results. A fallback processor is selected per request.
   if (memoryCache.size >= 100) memoryCache.delete(memoryCache.keys().next().value);
   memoryCache.set(key, {data: structuredClone(result), expires});
   return result;
+}
+
+function normalizeRapidInstagramUrl(url) {
+  try {
+    const parsed = new URL(url);
+    const path = parsed.pathname.replace(/\/+$/, '');
+    if (/^\/(?:share|s)(?:\/|$)/i.test(path) || /\/stories\//i.test(path)) return url;
+    const post = path.match(/^\/(?:[\w.]+\/)?(p|reels?|tv)\/([\w-]+)(?:\/\d+)?$/i);
+    if (post) {
+      const kind = post[1].toLowerCase() === 'p' ? 'p' : post[1].toLowerCase() === 'tv' ? 'tv' : 'reel';
+      return `https://www.instagram.com/${kind}/${post[2]}/`;
+    }
+  } catch {}
+  return url;
+}
+
+function extractInstagramRapidMedias(data) {
+  if (!data || typeof data !== 'object') return [];
+  if (Array.isArray(data.medias) && data.medias.length) return data.medias;
+  const collected = [];
+  if (Array.isArray(data.carousel_media)) {
+    for (const item of data.carousel_media) {
+      if (item?.video_url) collected.push({ type: 'video', url: item.video_url, ext: 'mp4' });
+      else if (item?.display_url || item?.image_url || item?.url) {
+        collected.push({ type: 'image', url: item.display_url || item.image_url || item.url, ext: 'jpg' });
+      }
+    }
+  }
+  if (!collected.length && (data.video_url || data.download_url)) {
+    collected.push({ type: 'video', url: data.video_url || data.download_url, ext: 'mp4' });
+  }
+  if (!collected.length && (data.display_url || data.image_url)) {
+    collected.push({ type: 'image', url: data.display_url || data.image_url, ext: 'jpg' });
+  }
+  return collected;
 }
 
 export async function fetchFromRapidApi(url, platform = 'video', refresh = false) {
@@ -50,9 +93,12 @@ export async function fetchFromRapidApi(url, platform = 'video', refresh = false
     return null;
   }
 
-  // 1. Check in-memory cache to save quota
+  const isStory = platform === 'instagram' && /\/stories\//i.test(url);
+  const isPost = platform === 'instagram' && /\/p\/[\w-]+/i.test(url);
+
+  // 1. Check in-memory cache to save quota (skip ephemeral Stories)
   const cacheKey = `${platform}:${url}`;
-  const cached = memoryCache.get(cacheKey);
+  const cached = !isStory ? memoryCache.get(cacheKey) : null;
   if (!refresh && cached && Date.now() < cached.expires) {
     return structuredClone(cached.data);
   }
@@ -60,12 +106,11 @@ export async function fetchFromRapidApi(url, platform = 'video', refresh = false
   try {
     // ----------------------------------------------------
     // Platform A: Dedicated Instagram Reels & Posts
+    // Stories go straight to the All-in-One host; /p/ posts fall back to it.
     // ----------------------------------------------------
-    if (platform === 'instagram') {
+    if (platform === 'instagram' && !isStory) {
       const igHost = 'instagram-reels-downloader-api.p.rapidapi.com';
-      // Clean Instagram URL to remove tracking parameters (?igsh=..., /share/reel/...)
-      const scMatch = url.match(/(?:reel|reels|p|share\/reel)\/([A-Za-z0-9_-]+)/i);
-      const cleanUrl = scMatch && !url.includes('/p/') ? `https://www.instagram.com/reel/${scMatch[1]}/` : url;
+      const cleanUrl = normalizeRapidInstagramUrl(url);
       const igEndpoint = `https://${igHost}/download?url=${encodeURIComponent(cleanUrl)}`;
 
       const res = await fetch(igEndpoint, {
@@ -77,39 +122,34 @@ export async function fetchFromRapidApi(url, platform = 'video', refresh = false
         }
       });
 
-      if (!res.ok) {
+      if (res.ok) {
+        const json = await res.json();
+        const reel = json?.data;
+        const medias = json?.success ? extractInstagramRapidMedias(reel) : [];
+        if (medias.length) {
+          const result = {
+            id: reel.shortcode || 'instagram_media',
+            title: (reel.title || 'Instagram Reel').replace(/#\S+/g, '').trim().substring(0, 100) || 'Instagram Reel',
+            author: reel.author || 'Instagram Creator',
+            thumbnail: reel.thumbnail || '',
+            duration: null,
+            platform: 'instagram',
+            downloadOptions: medias.map(mediaOption)
+          };
+          const cachedResult = cacheMedia(cacheKey, result);
+          if (cachedResult) return cachedResult;
+        }
+      } else {
         console.warn('Instagram RapidAPI response not ok:', res.status);
-        return null;
       }
 
-      const json = await res.json();
-      if (!json.success || !json.data) {
-        console.warn('Instagram RapidAPI unsuccessful:', json.message);
+      if (!isPost) {
         return null;
       }
-
-      const reel = json.data;
-      const medias = reel.medias || [];
-
-      if (!medias.length) {
-        return null;
-      }
-
-      const result = {
-        id: reel.shortcode || 'instagram_media',
-        title: (reel.title || 'Instagram Reel').replace(/#\S+/g, '').trim().substring(0, 100) || 'Instagram Reel',
-        author: reel.author || 'Instagram Creator',
-        thumbnail: reel.thumbnail || '',
-        duration: null,
-        platform: 'instagram',
-        downloadOptions: medias.map(mediaOption)
-      };
-
-      return cacheMedia(cacheKey, result);
     }
 
     // ----------------------------------------------------
-    // Platform B: YouTube, Facebook, TikTok (All-in-One)
+    // Platform B: YouTube, Facebook, TikTok, IG Stories & Post fallback (All-in-One)
     // ----------------------------------------------------
     const allHost = process.env.RAPIDAPI_HOST || 'social-download-all-in-one.p.rapidapi.com';
     const res = await fetch(`https://${allHost}/v1/social/autolink`, {
@@ -144,7 +184,7 @@ export async function fetchFromRapidApi(url, platform = 'video', refresh = false
       downloadOptions: data.medias.map(mediaOption)
     };
 
-    return cacheMedia(cacheKey, result);
+    return cacheMedia(cacheKey, result, isStory);
   } catch (err) {
     console.error('RapidAPI Fetch error:', err.message);
     return null;

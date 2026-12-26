@@ -3,27 +3,111 @@
  * Extracts authentic video streams from public Instagram Reels & Posts
  */
 
-export function instagramLink(url) {
+function isInstagramHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  return /(^|\.)instagram\.com$|^ig\.me$/.test(host);
+}
+
+function isInstagramMediaCdn(url) {
+  return /^https:\/\/(?!static\.)[^/]*\.(?:cdninstagram\.com|fbcdn\.net)\//i.test(url || '');
+}
+
+export function normalizeInstagramUrl(url) {
   try {
     const parsed = new URL(url);
-    const host = parsed.hostname.toLowerCase();
-    if (!/(^|\.)instagram\.com$|^ig\.me$/.test(host) || !/^https?:$/.test(parsed.protocol)) return null;
-    const path = parsed.pathname.replace(/\/+$/, '');
-    // Share links: /share/reel/xxx, /share/p/xxx, /s/xxx
-    const share = path.match(/^\/share\/(reel|reels|tv|p)\/([\w-]+)$/i)
-      || path.match(/^\/share\/([\w-]+)$/i)
-      || path.match(/^\/s\/([\w-]+)$/i);
-    if (share) {
-      if (share[2]) {
-        // /share/reel/xxx or /share/p/xxx
-        return { kind: share[1] === 'p' ? 'post' : 'reel', id: share[2] };
-      }
-      // /share/xxx or /s/xxx — default to reel
-      return { kind: 'reel', id: share[1] };
+    if (!/^https?:$/.test(parsed.protocol) || !isInstagramHost(parsed.hostname)) return url;
+    if (parsed.hostname.toLowerCase() === 'm.instagram.com') {
+      parsed.hostname = 'www.instagram.com';
     }
-    // Story: /stories/username/123456789 (optional trailing slash)
-    const story = path.match(/^\/stories\/(?!highlights\/)([\w.]+)\/(\d+)(\/\d+)?$/i);
+    // Strip _{userId} suffix that Instagram occasionally appends to story IDs.
+    parsed.pathname = parsed.pathname.replace(
+      /^(\/stories\/(?!highlights\/)[\w.]+\/\d+)_\d+(?=\/|$)/i,
+      '$1'
+    );
+    return parsed.href;
+  } catch {
+    return url;
+  }
+}
+
+export async function resolveInstagramUrl(url) {
+  let current = normalizeInstagramUrl(url);
+  try {
+    const start = new URL(current);
+    const isShort = start.hostname.toLowerCase().endsWith('ig.me')
+      || /^\/(?:share|s)(?:\/|$)/i.test(start.pathname);
+    if (!isShort) return current;
+  } catch {
+    return current;
+  }
+
+  for (let hop = 0; hop < 4; hop++) {
+    let target = null;
+    for (const method of ['HEAD', 'GET']) {
+      try {
+        const res = await fetch(current, {
+          method,
+          redirect: 'manual',
+          signal: AbortSignal.timeout(4000),
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
+            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+          }
+        });
+        await res.body?.cancel();
+        const location = res.headers.get('location');
+        if (location && res.status >= 300 && res.status < 400) {
+          target = new URL(location, current).href;
+          break;
+        }
+        if (method === 'HEAD' && [400, 403, 405].includes(res.status)) continue;
+        return current;
+      } catch {
+        if (method === 'HEAD') continue;
+        return current;
+      }
+    }
+    if (!target) return current;
+    let parsedTarget;
+    try {
+      parsedTarget = new URL(target);
+    } catch {
+      return current;
+    }
+    if (!/^https?:$/.test(parsedTarget.protocol) || !isInstagramHost(parsedTarget.hostname)) {
+      return current;
+    }
+    current = normalizeInstagramUrl(parsedTarget.href);
+    const stillShort = parsedTarget.hostname.toLowerCase().endsWith('ig.me')
+      || /^\/(?:share|s)(?:\/|$)/i.test(parsedTarget.pathname);
+    if (!stillShort) return current;
+  }
+  return current;
+}
+
+export function instagramLink(url) {
+  try {
+    const parsed = new URL(normalizeInstagramUrl(url));
+    const host = parsed.hostname.toLowerCase();
+    if (!isInstagramHost(host) || !/^https?:$/.test(parsed.protocol)) return null;
+    const path = parsed.pathname.replace(/\/+$/, '');
+    // Share links (/share/..., /s/...) carry redirect tokens, not media shortcodes.
+    if (/^\/(?:share|s)(?:\/|$)/i.test(path) || host.endsWith('ig.me')) {
+      const storyParam = parsed.searchParams.get('story_media_id');
+      if (storyParam && /^\d+/.test(storyParam)) {
+        return { kind: 'story', id: storyParam.match(/^(\d+)/)[1], username: '' };
+      }
+      return null;
+    }
+    // Story: /stories/username/123456789 (optional _userId suffix or trailing slash)
+    const story = path.match(/^\/stories\/(?!highlights\/)([\w.]+)\/(\d+)(?:_\d+)?(\/\d+)?$/i);
     if (story) return { kind: 'story', id: story[2], username: story[1] };
+    // Story link with ?story_media_id=... query parameter
+    const storyBase = path.match(/^\/stories\/(?!highlights\/)([\w.]+)$/i);
+    const storyParam = parsed.searchParams.get('story_media_id');
+    if (storyBase && storyParam && /^\d+/.test(storyParam)) {
+      return { kind: 'story', id: storyParam.match(/^(\d+)/)[1], username: storyBase[1] };
+    }
     // Post/reel: /p/xxx, /reel/xxx, /reels/xxx, /tv/xxx, optionally /username/ prefix
     const post = path.match(/^\/(?:[\w.]+\/)?(p|reels?|tv)\/([\w-]+)(\/\d+)?$/i);
     if (post) return { kind: post[1] === 'p' ? 'post' : 'reel', id: post[2] };
@@ -38,14 +122,14 @@ function photoOption(url, quality = 'Original') {
 
 export function instagramItems(item, link) {
   if (!item || item.user?.is_private || item.audience === 'besties') return null;
-  if (link.kind === 'story' && ((item.user?.username && item.user.username.toLowerCase() !== link.username.toLowerCase())
+  if (link.kind === 'story' && ((link.username && item.user?.username && item.user.username.toLowerCase() !== link.username.toLowerCase())
       || (item.expiring_at && item.expiring_at * 1000 < Date.now()))) return null;
   const author = item.user?.username || link.username || 'Instagram';
   const title = item.caption?.text?.slice(0, 160) || (link.kind === 'story' ? 'Instagram Story' : 'Instagram post');
   const entries = item.carousel_media?.length ? item.carousel_media : [item];
   const items = entries.flatMap((entry, idx) => {
     const photo = [...(entry.image_versions2?.candidates || [])].filter(i => i.url)
-      .sort((a, b) => b.width - a.width)[0];
+      .sort((a, b) => (b.width || 0) - (a.width || 0))[0];
     const videos = (entry.video_versions || []).filter(v => v.url);
     if (!videos.length && (!photo || entry.media_type === 2)) return [];
     const downloadOptions = videos.map(v => ({
@@ -130,9 +214,11 @@ async function extractViaEmbed(shortcode, allowPhoto) {
       // 4. Extract display/thumbnail URL
       const imgMatch = html.match(/"display_url"\s*:\s*"([^"]+)"/i) || 
                        html.match(/\\"display_url\\"\s*:\s*\\"([^\\"]+)\\"/i) ||
+                       html.match(/"thumbnail_src"\s*:\s*"([^"]+)"/i) ||
                        html.match(/<img[^>]+class=["'][^"']*EmbeddedMediaImage[^"']*["'][^>]+src=["']([^"']+)["']/i);
       if (imgMatch && imgMatch[1]) {
-        thumbnailUrl = cleanCdnUrl(imgMatch[1]);
+        const candidate = cleanCdnUrl(imgMatch[1]);
+        if (isInstagramMediaCdn(candidate)) thumbnailUrl = candidate;
       }
 
       // 5. Extract Author & Caption
@@ -198,15 +284,18 @@ async function extractViaPublicPage(shortcode, allowPhoto) {
     if (!res.ok) return null;
 
     const html = await res.text();
+    if (/<title>\s*(?:Login\s*[•·-]\s*)?Instagram\s*<\/title>/i.test(html) && !/property=["']og:video/i.test(html)) {
+      return null;
+    }
     const ogVideo = html.match(/<meta property=["']og:video["'] content=["']([^"']+)["']/i) ||
                     html.match(/<meta property=["']og:video:secure_url["'] content=["']([^"']+)["']/i);
     const ogImage = html.match(/<meta property=["']og:image["'] content=["']([^"']+)["']/i);
     const ogTitle = html.match(/<meta property=["']og:title["'] content=["']([^"']+)["']/i);
 
-    if (allowPhoto && !ogVideo && ogImage && /og:type["'] content=["'](?:instapp:photo|article)/i.test(html)) {
-      const thumbnail = cleanCdnUrl(ogImage[1]);
-      return { id: shortcode, platform: 'instagram', title: ogTitle?.[1] || 'Instagram post',
-        author: 'Instagram', thumbnail, videoUrl: null, downloadOptions: [photoOption(thumbnail)] };
+    const candidateImg = ogImage ? cleanCdnUrl(ogImage[1]) : null;
+    if (allowPhoto && !ogVideo && isInstagramMediaCdn(candidateImg)) {
+      return { id: shortcode, platform: 'instagram', title: ogTitle?.[1]?.replace(/ \| Instagram.*$/i, '').trim() || 'Instagram post',
+        author: 'Instagram', thumbnail: candidateImg, videoUrl: null, downloadOptions: [photoOption(candidateImg)] };
     }
     if (ogVideo && ogVideo[1]) {
       const videoUrl = cleanCdnUrl(ogVideo[1]);
@@ -322,6 +411,7 @@ export async function extractViaMobileApi(link) {
   ];
 
   const cookieHeader = buildInstagramCookieHeader(process.env.INSTAGRAM_COOKIE || process.env.INSTAGRAM_SESSIONID || '');
+  const csrfMatch = cookieHeader.match(/(?:^|;\s*)csrftoken=([^;]+)/i);
 
   for (const ep of endpoints) {
     try {
@@ -330,6 +420,7 @@ export async function extractViaMobileApi(link) {
         'Accept': '*/*',
         'Accept-Language': 'en-US,en;q=0.9',
         'X-IG-App-ID': '936619743392459',
+        'X-IG-WWW-Claim': '0',
         'Referer': 'https://www.instagram.com/',
         'Origin': 'https://www.instagram.com',
         'Sec-Fetch-Site': 'same-site',
@@ -339,8 +430,11 @@ export async function extractViaMobileApi(link) {
       if (cookieHeader) {
         headers['Cookie'] = cookieHeader;
       }
+      if (csrfMatch?.[1]) {
+        headers['X-CSRFToken'] = csrfMatch[1];
+      }
 
-      const res = await fetch(ep, { headers, signal: AbortSignal.timeout(3000) });
+      const res = await fetch(ep, { headers, signal: AbortSignal.timeout(4500) });
       if (!res.ok) continue;
 
       const data = await res.json();
@@ -357,7 +451,8 @@ export async function extractViaMobileApi(link) {
 }
 
 export async function getInstagramMedia(url, skipMobile = false) {
-  const link = instagramLink(url);
+  const resolvedUrl = await resolveInstagramUrl(url);
+  const link = instagramLink(resolvedUrl);
   if (!link) throw new Error('Paste a direct link to an Instagram post, Reel or Story.');
   if (!skipMobile) {
     const result = await extractViaMobileApi(link);

@@ -14,6 +14,7 @@ import yt_dlp
 from yt_dlp.cookies import YoutubeDLCookieJar
 from yt_dlp.extractor.instagram import InstagramIE, InstagramStoryIE
 import os
+import io
 import re
 import copy
 import json
@@ -26,10 +27,15 @@ import subprocess
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import lru_cache
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request as MediaRequest, build_opener, HTTPCookieProcessor
 from urllib.error import HTTPError, URLError
 from http.client import HTTPException as HTTPClientError
+
+if __package__:
+    from .live import open_live
+else:
+    from live import open_live
 
 app = FastAPI(title="ClipHarbor yt-dlp Extractor Engine", version="1.2.0")
 
@@ -574,7 +580,7 @@ STAGE_CHUNK_SIZE = 8 * 1024 * 1024
 STAGE_MAX_WORKERS = 4
 
 
-def _download_range_chunk(url, target, write_lock, start, end, size, deadline, cancel_event, single_full=False):
+def _download_range_chunk(url, target, write_lock, start, end, size, deadline, cancel_event, single_full=False, buffer_start=0):
     opener, headers = youtube_request_context(url)
     offset = start
     chunk_end = end
@@ -609,7 +615,7 @@ def _download_range_chunk(url, target, write_lock, start, end, size, deadline, c
                         if not part:
                             raise EOFError
                         with write_lock:
-                            target.seek(offset)
+                            target.seek(offset - buffer_start)
                             target.write(part)
                         offset += len(part)
                 break
@@ -754,7 +760,7 @@ _ready_files = {}
 _ready_lock = threading.Lock()
 
 
-def delivery(response, prepare):
+def delivery(response, prepare, streaming=False):
     if not prepare:
         return response
     token = secrets.token_urlsafe(24)
@@ -765,11 +771,13 @@ def delivery(response, prepare):
         if unused:
             unused[0].background.func()
 
-    timer = threading.Timer(300, expire)
+    timer = threading.Timer(45 if streaming else 300, expire)
     timer.daemon = True
     with _ready_lock:
         _ready_files[token] = (response, timer)
     timer.start()
+    if streaming:
+        return {"ticket": token, "streaming": True}
     return {"ticket": token, "bytes": os.path.getsize(response.path)}
 
 
@@ -783,6 +791,40 @@ def ready(token: str):
     timer.cancel()
     response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+def live_range(url, start, end, size, stopped):
+    with io.BytesIO() as target:
+        _download_range_chunk(url, target, threading.Lock(), start, end - 1, size,
+                              time.monotonic() + 60, stopped, single_full=(end == size and not start),
+                              buffer_start=start)
+        return target.getvalue()
+
+
+def live_track(url, kind):
+    size = youtube_file_size(url)
+    parts = urlsplit(url)
+    mime = parse_qs(parts.query).get("mime", [""])[0]
+    if (parts.scheme != "https" or parts.path != "/videoplayback" or not size
+            or mime not in (kind + "/mp4", kind + "/webm")):
+        raise HTTPException(415, "Track requires file preparation.")
+    return url, size, "mov" if mime.endswith("/mp4") else "matroska"
+
+
+@app.post("/live")
+def start_live(url: str, audio_url: str | None = None, filename: str = "youtube"):
+    """Start only finite direct tracks. A video always needs a separate soundtrack."""
+    video = audio_url is not None
+    tracks = [live_track(url, "video" if video else "audio")]
+    if video:
+        tracks.append(live_track(audio_url, "audio"))
+    name = os.path.splitext(re.sub(r"[^a-zA-Z0-9_.-]", "_", filename)[:120])[0]
+    name += ".mp4" if video else ".mp3"
+    try:
+        response = open_live(get_ffmpeg_binary(), tracks, live_range, name, video)
+        return delivery(response, True, streaming=True)
+    except OSError:
+        raise HTTPException(503, "Live processing unavailable.") from None
 
 
 @app.get("/audio")
@@ -910,13 +952,157 @@ def is_manifest(fmt):
     return "m3u8" in (fmt.get("protocol") or "") or ".m3u8" in urlsplit(fmt["url"]).path.lower()
 
 
+def _is_instagram_host(host: str) -> bool:
+    clean = (host or "").lower().rstrip(".")
+    return clean == "ig.me" or clean == "instagram.com" or clean.endswith(".instagram.com")
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _normalize_instagram_url(url: str) -> str:
+    """Normalize mobile/story Instagram URLs and resolve /share/ redirects safely."""
+    current = url
+    for _ in range(5):
+        parts = urlsplit(current)
+        if parts.scheme not in ("http", "https") or not _is_instagram_host(parts.hostname or ""):
+            return url
+        host = (parts.hostname or "").lower()
+        path = parts.path
+        if host == "m.instagram.com":
+            host = "www.instagram.com"
+        # Strip _{userId} suffix that Instagram occasionally appends to story IDs.
+        path = re.sub(r"^(/stories/(?!highlights/)[\w.]+/\d+)_\d+(?=/|$)", r"\1", path, flags=re.I)
+        current = f"{parts.scheme}://{host}{path}" + (f"?{parts.query}" if parts.query else "")
+
+        is_short = host.endswith("ig.me") or bool(re.match(r"^/(?:share|s)(?:/|$)", path, re.I))
+        if not is_short:
+            return current
+
+        opener = build_opener(_NoRedirect())
+        next_url = None
+        for method in ("HEAD", "GET"):
+            req = MediaRequest(
+                current,
+                method=method,
+                headers={"User-Agent": "Mozilla/5.0", "Accept": "text/html,*/*;q=0.8"},
+            )
+            try:
+                resp = opener.open(req, timeout=5)
+                resp.close()
+                return current
+            except HTTPError as exc:
+                location = exc.headers.get("Location") if exc.headers else None
+                exc.close()
+                if location and 300 <= exc.code < 400:
+                    candidate = urljoin(current, location)
+                    cand_parts = urlsplit(candidate)
+                    if cand_parts.scheme in ("http", "https") and _is_instagram_host(cand_parts.hostname or ""):
+                        next_url = candidate
+                        break
+                    return current
+                if method == "HEAD" and exc.code in (400, 403, 405):
+                    continue
+                return current
+            except (HTTPClientError, URLError, TimeoutError, OSError):
+                if method == "HEAD":
+                    continue
+                return current
+        if not next_url:
+            return current
+        current = next_url
+    return current
+
+
+def _extract_instagram_story_via_api(story_id: str, username: str, cookies: list[Cookie]) -> dict | None:
+    """Fetch a single Instagram story via mobile media info API when page scraping hits a login wall."""
+    if not story_id.isdigit() or not cookies:
+        return None
+    jar = CookieJar()
+    csrf = ""
+    for cookie in cookies:
+        jar.set_cookie(cookie)
+        if cookie.name.lower() == "csrftoken" and cookie.value:
+            csrf = cookie.value
+    opener = build_opener(HTTPCookieProcessor(jar))
+    headers = {
+        "User-Agent": "Instagram 275.0.0.27.98 Android (33/13; 420dpi; 1080x2400; Google/google; Pixel 7; cheetah; cheetah; en_US; 458649479)",
+        "Accept": "*/*",
+        "X-IG-App-ID": "936619743392459",
+        "X-IG-WWW-Claim": "0",
+        "Referer": "https://www.instagram.com/",
+    }
+    if csrf:
+        headers["X-CSRFToken"] = csrf
+    try:
+        req = MediaRequest(f"https://i.instagram.com/api/v1/media/{story_id}/info/", headers=headers)
+        with opener.open(req, timeout=8) as resp:
+            if resp.status != 200:
+                return None
+            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+    except Exception:
+        return None
+
+    item = (payload.get("items") or [None])[0]
+    if not isinstance(item, dict):
+        return None
+    user = item.get("user") or {}
+    if user.get("is_private") or item.get("audience") == "besties":
+        return None
+    if username and user.get("username") and user["username"].lower() != username.lower():
+        return None
+    expiring_at = item.get("expiring_at")
+    if isinstance(expiring_at, (int, float)) and expiring_at < time.time():
+        return None
+
+    candidates = [c for c in ((item.get("image_versions2") or {}).get("candidates") or []) if isinstance(c, dict) and c.get("url")]
+    best_img = max(candidates, key=lambda t: t.get("width") or 0, default=None)
+    videos = [v for v in (item.get("video_versions") or []) if isinstance(v, dict) and v.get("url")]
+    title = (item.get("caption") or {}).get("text") or "Instagram Story"
+    uploader = user.get("username") or username or "Instagram"
+    if videos:
+        formats = [
+            {
+                "url": v["url"],
+                "ext": "mp4",
+                "width": v.get("width"),
+                "height": v.get("height"),
+                "acodec": "none" if item.get("has_audio") is False else None,
+            }
+            for v in videos
+        ]
+        return {
+            "id": str(item.get("pk") or story_id),
+            "title": title,
+            "uploader": uploader,
+            "thumbnail": best_img["url"] if best_img else "",
+            "duration": item.get("video_duration"),
+            "formats": formats,
+        }
+    if best_img and item.get("media_type") != 2:
+        return {
+            "id": str(item.get("pk") or story_id),
+            "description": title,
+            "uploader": uploader,
+            "photo": best_img,
+            "formats": [{"url": best_img["url"], "ext": "jpg", "format_id": "photo"}],
+        }
+    return None
+
+
 class InstagramPhotos:
     """Keep stills in yt-dlp's post and Story results, which normally skip photos."""
 
     def _extract_product_media(self, product_media):
         media = super()._extract_product_media(product_media)
         if product_media.get("media_type") == 1 and not media.get("formats"):
-            image = max(media.get("thumbnails") or [], key=lambda t: t.get("width") or 0, default=None)
+            thumbs = media.get("thumbnails") or [
+                c for c in ((product_media.get("image_versions2") or {}).get("candidates") or [])
+                if isinstance(c, dict) and c.get("url")
+            ]
+            image = max(thumbs, key=lambda t: t.get("width") or 0, default=None)
             if image:
                 # Mark the still explicitly so a video's poster is never offered as the post.
                 media["photo"] = image
@@ -1156,9 +1342,16 @@ def _set_cached_extract(key: tuple[str, str, str], payload: dict) -> None:
 
 def extract_sync(target_url, base_url):
     platform = detect_platform(target_url)
+    if platform == "instagram":
+        target_url = _normalize_instagram_url(target_url)
+    story_match = (
+        re.match(r"^https?://(?:www\.)?instagram\.com/stories/(?!highlights/)([\w.]+)/(\d+)(?:/|$)", target_url, re.I)
+        if platform == "instagram" else None
+    )
     is_story = platform == "instagram" and "/stories/" in target_url.lower()
+    is_unresolved_share = platform == "instagram" and bool(re.match(r"^/(?:share|s)(?:/|$)", urlsplit(target_url).path, re.I))
     cache_key = (platform, target_url, base_url)
-    if not is_story:
+    if not is_story and not is_unresolved_share:
         cached = _get_cached_extract(cache_key)
         if cached is not None:
             return cached
@@ -1204,7 +1397,14 @@ def extract_sync(target_url, base_url):
                         ydl.add_info_extractor(extractor())
                         key = extractor.ie_key()
                         break
-            info = ydl.extract_info(target_url, download=False, ie_key=key)
+            info = None
+            story_exc = None
+            try:
+                info = ydl.extract_info(target_url, download=False, ie_key=key)
+            except yt_dlp.utils.DownloadError as exc:
+                if not story_match:
+                    raise
+                story_exc = exc
             if info and "entries" in info:
                 entries = [item for item in info["entries"] or [] if item]
                 if platform == "instagram" and len(entries) > 1:
@@ -1217,10 +1417,14 @@ def extract_sync(target_url, base_url):
                                 raise
                     if items:
                         result = {"success": True, "data": {**items[0], "items": items}}
-                        if not is_story:
+                        if not is_story and not is_unresolved_share:
                             _set_cached_extract(cache_key, result)
                         return result
                 info = entries[0] if entries else None
+            if not info and story_match:
+                info = _extract_instagram_story_via_api(story_match.group(2), story_match.group(1), cookies)
+            if not info and story_exc is not None:
+                raise story_exc
             if not info:
                 raise HTTPException(404, "Could not find media at this link.")
             if info.get("is_live"):
@@ -1228,7 +1432,7 @@ def extract_sync(target_url, base_url):
             result = {"success": True, "data": build_media(info, platform, base_url)}
             if platform == "youtube":
                 remember_tracks(info, ydl.cookiejar)
-            if not is_story:
+            if not is_story and not is_unresolved_share:
                 _set_cached_extract(cache_key, result)
             return result
     except HTTPException:
